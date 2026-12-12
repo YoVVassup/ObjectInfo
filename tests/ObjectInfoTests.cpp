@@ -13,6 +13,7 @@
 #include "TriggerRuntimeStore.h"
 #include "TriggerSearch.h"
 #include "TriggerListSort.h"
+#include "AITriggerRules.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -484,6 +485,91 @@ static void TestTriggerTextSort()
 	CHECK_EQ(std::string(sorted[2]), std::string("Charlie"));
 }
 
+// --- AI trigger names and owner rule --------------------------------------
+
+static void TestAiTriggerRules()
+{
+	// Every condition has its panel name, and a pool condition is -1.
+	CHECK_EQ(std::string(AiConditionInfoFor(-1).name), std::string("Pool"));
+	CHECK_EQ(std::string(AiConditionInfoFor(0).name), std::string("AI Owns"));
+	CHECK_EQ(std::string(AiConditionInfoFor(1).name), std::string("Enemy Owns"));
+	CHECK_EQ(std::string(AiConditionInfoFor(2).name), std::string("Enemy Y.Pwr"));
+	CHECK_EQ(std::string(AiConditionInfoFor(3).name), std::string("Enemy R.Pwr"));
+	CHECK_EQ(std::string(AiConditionInfoFor(4).name), std::string("Enemy Cash>"));
+	CHECK_EQ(std::string(AiConditionInfoFor(5).name), std::string("Iron Charged"));
+	CHECK_EQ(std::string(AiConditionInfoFor(6).name), std::string("Chrono Charged"));
+	CHECK_EQ(std::string(AiConditionInfoFor(7).name), std::string("Neutral Owns"));
+	CHECK_EQ(std::string(AiConditionInfoFor(8).name), std::string("Unknown"));
+
+	CHECK_EQ(std::string(AiHouseScopeName(0)), std::string("Any AI"));
+	CHECK_EQ(std::string(AiHouseScopeName(1)), std::string("Single"));
+	CHECK_EQ(std::string(AiHouseScopeName(2)), std::string("Any of Side"));
+	CHECK_EQ(std::string(AiHouseScopeName(3)), std::string("Unknown"));
+
+	// The comparator signs follow the game order, from Less to NotEqual.
+	CHECK_EQ(std::string(AiComparatorOperator(0)), std::string("<"));
+	CHECK_EQ(std::string(AiComparatorOperator(1)), std::string("<="));
+	CHECK_EQ(std::string(AiComparatorOperator(2)), std::string("="));
+	CHECK_EQ(std::string(AiComparatorOperator(3)), std::string(">="));
+	CHECK_EQ(std::string(AiComparatorOperator(4)), std::string(">"));
+	CHECK_EQ(std::string(AiComparatorOperator(5)), std::string("!="));
+	CHECK_EQ(std::string(AiComparatorOperator(6)), std::string("?"));
+
+	// Each condition reads one house: the enemy, the house itself, a neutral
+	// house, or none at all. A value the panel does not know is Unknown.
+	CHECK_EQ(AiConditionInfoFor(-1).target == AiConditionTarget::None, true);
+	CHECK_EQ(AiConditionInfoFor(0).target == AiConditionTarget::Enemy, true);
+	CHECK_EQ(AiConditionInfoFor(1).target == AiConditionTarget::Self, true);
+	CHECK_EQ(AiConditionInfoFor(2).target == AiConditionTarget::Enemy, true);
+	CHECK_EQ(AiConditionInfoFor(3).target == AiConditionTarget::Enemy, true);
+	CHECK_EQ(AiConditionInfoFor(4).target == AiConditionTarget::Enemy, true);
+	CHECK_EQ(AiConditionInfoFor(5).target == AiConditionTarget::Self, true);
+	CHECK_EQ(AiConditionInfoFor(6).target == AiConditionTarget::Self, true);
+	CHECK_EQ(AiConditionInfoFor(7).target == AiConditionTarget::Neutral, true);
+	CHECK_EQ(AiConditionInfoFor(8).target == AiConditionTarget::Unknown, true);
+
+	// The list is built for all houses, for one house, or for none when the
+	// selected index is past the end of the list.
+	CHECK_EQ(AiHouseSelectionFor(-1, 3) == AiHouseSelection::All, true);
+	CHECK_EQ(AiHouseSelectionFor(0, 3) == AiHouseSelection::One, true);
+	CHECK_EQ(AiHouseSelectionFor(2, 3) == AiHouseSelection::One, true);
+	CHECK_EQ(AiHouseSelectionFor(3, 3) == AiHouseSelection::None, true);
+	CHECK_EQ(AiHouseSelectionFor(0, 0) == AiHouseSelection::None, true);
+
+	// All houses needs one match and stops at it; one house needs its own; an
+	// index past the end keeps every trigger and asks about no house.
+	const bool onlySecond = true;
+	int asked = 0;
+	auto matchesSecond = [&](int house) { ++asked; return house == 1 && onlySecond; };
+
+	CHECK_EQ(AiTriggerBelongsToHouseList(AiHouseSelection::All, -1, 3, matchesSecond), true);
+	CHECK_EQ(asked, 2);
+
+	asked = 0;
+	auto matchesNone = [&](int) { ++asked; return false; };
+	CHECK_EQ(AiTriggerBelongsToHouseList(AiHouseSelection::All, -1, 3, matchesNone), false);
+	CHECK_EQ(asked, 3);
+	CHECK_EQ(AiTriggerBelongsToHouseList(AiHouseSelection::All, -1, 0, matchesNone), false);
+
+	CHECK_EQ(AiTriggerBelongsToHouseList(AiHouseSelection::One, 1, 3, matchesSecond), true);
+	CHECK_EQ(AiTriggerBelongsToHouseList(AiHouseSelection::One, 0, 3, matchesSecond), false);
+
+	asked = 0;
+	CHECK_EQ(AiTriggerBelongsToHouseList(AiHouseSelection::None, 5, 3, matchesNone), true);
+	CHECK_EQ(asked, 0);
+
+	// Any AI matches every house. Single follows the house type match.
+	CHECK_EQ(AiTriggerMatchesHouse(0, false, 3, 1), true);
+	CHECK_EQ(AiTriggerMatchesHouse(1, true, 0, 1), true);
+	CHECK_EQ(AiTriggerMatchesHouse(1, false, 0, 1), false);
+
+	// Side 0 means any side; otherwise the side index is one higher than the
+	// house's side index.
+	CHECK_EQ(AiTriggerMatchesHouse(2, false, 0, 0), true);
+	CHECK_EQ(AiTriggerMatchesHouse(2, false, 2, 1), true);
+	CHECK_EQ(AiTriggerMatchesHouse(2, false, 2, 0), false);
+}
+
 // --- Sanitizer probe ------------------------------------------------------
 
 #ifdef __SANITIZE_ADDRESS__
@@ -526,6 +612,7 @@ int main()
 	TestTriggerRuntimeStore();
 	TestTransferDestroyedTrigger();
 	TestTriggerTextSort();
+	TestAiTriggerRules();
 
 	std::printf("%d checks, %d failures\n", gChecks, gFailures);
 	return gFailures == 0 ? 0 : 1;

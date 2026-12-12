@@ -1,5 +1,31 @@
 #include "Common.h"
+#include "AITriggerRules.h"
 #include <WWMouseClass.h>
+
+// The panel names the game's AI enums through Ai* values. Every enumerator is
+// compared, so a reordered value in the middle also stops the build.
+constexpr bool MirroredAiEnumsAgree()
+{
+	return (int)AITriggerCondition::Pool == (int)AiConditionKind::Pool
+		&& (int)AITriggerCondition::AIOwns == (int)AiConditionKind::AIOwns
+		&& (int)AITriggerCondition::EnemyOwns == (int)AiConditionKind::EnemyOwns
+		&& (int)AITriggerCondition::EnemyYellowPowe == (int)AiConditionKind::EnemyYellowPower
+		&& (int)AITriggerCondition::EnemyRedPower == (int)AiConditionKind::EnemyRedPower
+		&& (int)AITriggerCondition::EnemyCashExceeds == (int)AiConditionKind::EnemyCashExceeds
+		&& (int)AITriggerCondition::IronCharged == (int)AiConditionKind::IronCharged
+		&& (int)AITriggerCondition::ChronoCharged == (int)AiConditionKind::ChronoCharged
+		&& (int)AITriggerCondition::NeutralOwns == (int)AiConditionKind::NeutralOwns
+		&& (int)AITriggerHouseType::None == (int)AiHouseScope::None
+		&& (int)AITriggerHouseType::Single == (int)AiHouseScope::Single
+		&& (int)AITriggerHouseType::Any == (int)AiHouseScope::Any
+		&& (int)AITriggerConditionComparatorType::Less == (int)AiComparatorKind::Less
+		&& (int)AITriggerConditionComparatorType::LessOrEqual == (int)AiComparatorKind::LessOrEqual
+		&& (int)AITriggerConditionComparatorType::Equal == (int)AiComparatorKind::Equal
+		&& (int)AITriggerConditionComparatorType::GreaterOrEqual == (int)AiComparatorKind::GreaterOrEqual
+		&& (int)AITriggerConditionComparatorType::Greater == (int)AiComparatorKind::Greater
+		&& (int)AITriggerConditionComparatorType::NotEqual == (int)AiComparatorKind::NotEqual;
+}
+static_assert(MirroredAiEnumsAgree(), "AITriggerRules.h no longer matches the game enums");
 
 bool bAITriggerDebug = false;
 int AITriggerDebugHoveredIndex = -100;
@@ -88,34 +114,6 @@ void AITriggerDebugPageDownClass::Execute(WWKey eInput) const
 	}
 }
 
-static const char* GetConditionTypeName(AITriggerCondition type)
-{
-	switch (type)
-	{
-	case AITriggerCondition::Pool:             return "Pool";
-	case AITriggerCondition::AIOwns:           return "AI Owns";
-	case AITriggerCondition::EnemyOwns:        return "Enemy Owns";
-	case AITriggerCondition::EnemyYellowPowe:  return "Enemy Y.Pwr";
-	case AITriggerCondition::EnemyRedPower:    return "Enemy R.Pwr";
-	case AITriggerCondition::EnemyCashExceeds: return "Enemy Cash>";
-	case AITriggerCondition::IronCharged:      return "Iron Charged";
-	case AITriggerCondition::ChronoCharged:    return "Chrono Charged";
-	case AITriggerCondition::NeutralOwns:      return "Neutral Owns";
-	default:                                   return "Unknown";
-	}
-}
-
-static const char* GetHouseTypeName(AITriggerHouseType type)
-{
-	switch (type)
-	{
-	case AITriggerHouseType::None:   return "Any AI";
-	case AITriggerHouseType::Single: return "Single";
-	case AITriggerHouseType::Any:    return "Any of Side";
-	default:                         return "Unknown";
-	}
-}
-
 static const char* GetSideName(int sideIndex)
 {
 	if (sideIndex == 0)
@@ -124,25 +122,6 @@ static const char* GetSideName(int sideIndex)
 	if (arrayIdx >= 0 && arrayIdx < SideClass::Array.Count)
 		return SideClass::Array.GetItem(arrayIdx)->get_ID();
 	return "Unknown";
-}
-
-static const char* GetComparatorOperator(AITriggerConditionComparator cond)
-{
-	switch (cond.ComparatorType)
-	{
-	case AITriggerConditionComparatorType::Less:          return "<";
-	case AITriggerConditionComparatorType::LessOrEqual:   return "<=";
-	case AITriggerConditionComparatorType::Equal:         return "=";
-	case AITriggerConditionComparatorType::GreaterOrEqual: return ">=";
-	case AITriggerConditionComparatorType::Greater:       return ">";
-	case AITriggerConditionComparatorType::NotEqual:      return "!=";
-	default:                                              return "?";
-	}
-}
-
-static int GetComparatorValue(AITriggerConditionComparator cond)
-{
-	return cond.ComparatorOperand;
 }
 
 static HouseClass* FindEnemyHouse(HouseClass* pHouse)
@@ -189,50 +168,29 @@ static HouseClass* FindCivilianHouse()
 
 static bool IsConditionMetForHouse(AITriggerTypeClass* pTrigger, HouseClass* pHouse)
 {
-	if (pTrigger->ConditionType == AITriggerCondition::Pool)
-		return true;
-
 	HouseClass* pTargetHouse = nullptr;
+	switch (AiConditionInfoFor((int)pTrigger->ConditionType).target)
+	{
+	case AiConditionTarget::None:    return true;
+	case AiConditionTarget::Enemy:   pTargetHouse = FindEnemyHouse(pHouse); break;
+	case AiConditionTarget::Self:    pTargetHouse = pHouse; break;
+	case AiConditionTarget::Neutral: pTargetHouse = FindCivilianHouse(); break;
+	default:                         return false;
+	}
 
-	if (pTrigger->ConditionType == AITriggerCondition::AIOwns
-		|| pTrigger->ConditionType == AITriggerCondition::EnemyYellowPowe
-		|| pTrigger->ConditionType == AITriggerCondition::EnemyRedPower
-		|| pTrigger->ConditionType == AITriggerCondition::EnemyCashExceeds)
-		pTargetHouse = FindEnemyHouse(pHouse);
-	else if (pTrigger->ConditionType == AITriggerCondition::EnemyOwns
-		|| pTrigger->ConditionType == AITriggerCondition::IronCharged
-		|| pTrigger->ConditionType == AITriggerCondition::ChronoCharged)
-		pTargetHouse = pHouse;
-	else if (pTrigger->ConditionType == AITriggerCondition::NeutralOwns)
-		pTargetHouse = FindCivilianHouse();
-
-	if (!pTargetHouse && pTrigger->ConditionType != AITriggerCondition::Pool)
-		return false;
-
-	return pTrigger->ConditionMet(pHouse, pTargetHouse, false);
+	// A condition without its house is not met.
+	return pTargetHouse && pTrigger->ConditionMet(pHouse, pTargetHouse, false);
 }
 
 static bool IsTriggerRelevantForHouse(AITriggerTypeClass* pTrigger, HouseClass* pHouse)
 {
-	if (pTrigger->OwnerHouseType == AITriggerHouseType::Single)
-	{
-		if (pTrigger->HouseIndex == -1)
-			return false;
-		if (pTrigger->HouseIndex < 0 || pTrigger->HouseIndex >= HouseTypeClass::Array.Count)
-			return false;
-		auto pHouseType = HouseTypeClass::Array.GetItem(pTrigger->HouseIndex);
-		if (!pHouseType)
-			return false;
-		if (pHouse->Type != pHouseType)
-			return false;
-	}
-	else if (pTrigger->OwnerHouseType == AITriggerHouseType::Any)
-	{
-		if (pTrigger->SideIndex != 0 && pTrigger->SideIndex - 1 != pHouse->Type->SideIndex)
-			return false;
-	}
+	// Only the Single scope reads the house type list.
+	const bool single = pTrigger->OwnerHouseType == AITriggerHouseType::Single;
+	const bool indexInRange = single && pTrigger->HouseIndex >= 0 && pTrigger->HouseIndex < HouseTypeClass::Array.Count;
+	auto pHouseType = indexInRange ? HouseTypeClass::Array.GetItem(pTrigger->HouseIndex) : nullptr;
 
-	return true;
+	return AiTriggerMatchesHouse((int)pTrigger->OwnerHouseType,
+		pHouseType && pHouse->Type == pHouseType, pTrigger->SideIndex, pHouse->Type->SideIndex);
 }
 
 static bool IsHouseAIControlled(HouseClass* pHouse)
@@ -257,6 +215,8 @@ static void RebuildFilteredCache(const std::vector<HouseClass*>& aiHouses, int s
 	if (selectedHouse == sFilteredHouseIndex)
 		return;
 
+	const AiHouseSelection selection = AiHouseSelectionFor(selectedHouse, (int)aiHouses.size());
+
 	sFilteredTriggers.clear();
 	sFilteredHouseIndex = selectedHouse;
 
@@ -266,26 +226,10 @@ static void RebuildFilteredCache(const std::vector<HouseClass*>& aiHouses, int s
 		if (!pTrigger)
 			continue;
 
-		bool relevant = true;
-		if (selectedHouse >= 0)
-		{
-			if (selectedHouse < (int)aiHouses.size())
-				relevant = IsTriggerRelevantForHouse(pTrigger, aiHouses[selectedHouse]);
-		}
-		else
-		{
-			relevant = false;
-			for (auto pHouse : aiHouses)
-			{
-				if (IsTriggerRelevantForHouse(pTrigger, pHouse))
-				{
-					relevant = true;
-					break;
-				}
-			}
-		}
+		const bool belongs = AiTriggerBelongsToHouseList(selection, selectedHouse, (int)aiHouses.size(),
+			[&](int house) { return IsTriggerRelevantForHouse(pTrigger, aiHouses[house]); });
 
-		if (relevant)
+		if (belongs)
 			sFilteredTriggers.push_back(pTrigger);
 	}
 }
@@ -560,9 +504,9 @@ void DrawAITriggerDebug()
 		colX += COL_NAME;
 
 		// Condition: readable format
-		const char* condName = GetConditionTypeName(pTrigger->ConditionType);
-		const char* compOp = GetComparatorOperator(pTrigger->Conditions[0]);
-		int compVal = GetComparatorValue(pTrigger->Conditions[0]);
+		const char* condName = AiConditionInfoFor((int)pTrigger->ConditionType).name;
+		const char* compOp = AiComparatorOperator((int)pTrigger->Conditions[0].ComparatorType);
+		int compVal = pTrigger->Conditions[0].ComparatorOperand;
 		const char* objName = pTrigger->ConditionObject ? pTrigger->ConditionObject->get_ID() : nullptr;
 
 		std::string condStr;
@@ -628,14 +572,14 @@ void HandleAITriggerDebugClick()
 		else
 		{
 			std::string detail = Format("=== %s (%s) ===\n", pTrigger->get_ID(), pTrigger->Name ? pTrigger->Name : "N/A");
-			detail += Format("Condition: %s", GetConditionTypeName(pTrigger->ConditionType));
+			detail += Format("Condition: %s", AiConditionInfoFor((int)pTrigger->ConditionType).name);
 			if (pTrigger->ConditionObject)
 				detail += Format(" [%s]", pTrigger->ConditionObject->get_ID());
 			detail += "\nConditions:";
 			for (int c = 0; c < 4; c++)
-				detail += Format("\n  [%d] %s %d", c, GetComparatorOperator(pTrigger->Conditions[c]), GetComparatorValue(pTrigger->Conditions[c]));
+				detail += Format("\n  [%d] %s %d", c, AiComparatorOperator((int)pTrigger->Conditions[c].ComparatorType), pTrigger->Conditions[c].ComparatorOperand);
 			detail += "\n";
-			detail += Format("Owner: %s", GetHouseTypeName(pTrigger->OwnerHouseType));
+			detail += Format("Owner: %s", AiHouseScopeName((int)pTrigger->OwnerHouseType));
 			if (pTrigger->OwnerHouseType == AITriggerHouseType::Single && pTrigger->HouseIndex >= 0 && pTrigger->HouseIndex < HouseTypeClass::Array.Count)
 				detail += Format(" (%s)", HouseTypeClass::Array.GetItem(pTrigger->HouseIndex)->get_ID());
 			detail += "\n";

@@ -447,8 +447,12 @@ void DrawTriggerDebug()
 			row.executedCount = ext.ExecutedCount;
 			row.pOccuredEvents = &ext.OccuredEvents;
 
-			for (auto pEvent = trigger->Type->FirstEvent; pEvent && row.conditionCount < row.conditionKinds.size(); pEvent = pEvent->NextEvent)
-				row.conditionKinds[row.conditionCount++] = (int)pEvent->EventKind;
+			// The kinds are only read for a detailed row of an enabled trigger.
+			if (bTriggerDebugDetailed && trigger->Enabled)
+			{
+				for (auto pEvent = trigger->Type->FirstEvent; pEvent && row.conditionCount < row.conditionKinds.size(); pEvent = pEvent->NextEvent)
+					row.conditionKinds[row.conditionCount++] = (int)pEvent->EventKind;
+			}
 
 			enabled = trigger->Enabled;
 		}
