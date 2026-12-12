@@ -61,23 +61,26 @@ jobs:
           /nologo
 
       # The test exe loads the ASan runtime DLL, so it must sit next to it.
+      # The image ships several MSVC toolsets, and the runtime must come from
+      # the one that built the exe. MSBuild reports that toolset directly, so no
+      # version is guessed here.
       - name: Run tests under AddressSanitizer
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath |
-            Select-Object -First 1
-          Write-Host "Visual Studio: $vsPath"
-          # The image ships several MSVC toolsets. The build uses the newest
-          # v143 toolset, so take the runtime from the same one, not the oldest.
-          $asan = Get-ChildItem -Path "$vsPath\VC\Tools\MSVC\*\bin\Hostx64\x86\clang_rt.asan_dynamic-i386.dll" |
-            Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $asan)
+          $toolsDir = (& msbuild ObjectInfo.vcxproj -getProperty:VCToolsInstallDir -p:Configuration=Debug -p:Platform=x86 -nologo | Select-Object -Last 1)
+          if (-not $toolsDir)
           {
-            throw "The ASan runtime DLL is not under $vsPath"
+            throw "MSBuild did not report VCToolsInstallDir"
           }
-          Write-Host "ASan runtime: $($asan.FullName)"
-          Copy-Item -Path $asan.FullName -Destination .\Debug\
+          $toolsDir = $toolsDir.TrimEnd('\')
+          Write-Host "Toolset: $toolsDir"
+          $asan = Join-Path $toolsDir "bin\Hostx64\x86\clang_rt.asan_dynamic-i386.dll"
+          if (-not (Test-Path $asan))
+          {
+            throw "The ASan runtime DLL is missing: $asan"
+          }
+          Write-Host "ASan runtime: $asan"
+          Copy-Item -Path $asan -Destination .\Debug\
           & .\Debug\ObjectInfoTests.exe
           exit $LASTEXITCODE
