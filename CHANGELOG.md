@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 - **Copy-protection bypass removed from the repository** — `src/CopyProtection.cpp` is gone. Debug-only hooks now go into `src/LocalDebugHooks.cpp`, which is ignored by git and compiled only in Debug when the file exists. A clean clone builds without it.
+- **Trigger Debug sort by ID and by name ignores case** — mixed-case IDs now form one alphabetical list. Texts that differ only in case fall back to the plain character order, so the order stays stable between rebuilds.
 
 ### Bug Fixes
 - **Trigger data leak on destroy** — `TriggerClass_Destroy` now moves the runtime data out and then erases the `TriggerExtMap` entry. A leftover key pointed to freed memory and grew the map without limit. Expired triggers are capped at 1024 entries.

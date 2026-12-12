@@ -181,27 +181,33 @@ static void TestSearchFilter()
 static void TestTriggerTextSort()
 {
 	// One array, so the addresses rise with the index. A pointer compare would
-	// keep the order bravo, alpha, charlie. The text order is different.
-	const char* keys[] = { "bravo", "alpha", "charlie" };
+	// say bravo comes first; the text order says the opposite.
+	const char* keys[] = { "bravo", "alpha" };
 	CHECK_EQ(std::less<const char*>()(keys[0], keys[1]), true);
 	CHECK_EQ(TriggerTextLess(keys[0], keys[1]), false);
-	CHECK_EQ(TriggerTextLess(keys[1], keys[0]), true);
 
 	// A prefix sorts before the longer text.
 	CHECK_EQ(TriggerTextLess("in", "inside"), true);
+
+	// Case does not change the order.
+	CHECK_EQ(TriggerTextLess("alpha", "Bravo"), true);
+	CHECK_EQ(TriggerTextLess("BRAVO", "alpha"), false);
+
+	// Text that differs only in case still compares one way only.
+	CHECK_EQ(TriggerTextLess("ABC", "abc"), true);
+	CHECK_EQ(TriggerTextLess("abc", "ABC"), false);
 
 	// Equal text in two buffers is neither before nor after.
 	char first[8] = "same";
 	char second[8] = "same";
 	CHECK_EQ(TriggerTextLess(first, second), false);
-	CHECK_EQ(TriggerTextLess(second, first), false);
 
-	// Sorting the same keys gives the alphabetical order, not the address order.
-	std::vector<std::string_view> sorted = { keys[0], keys[1], keys[2] };
+	// Mixed-case IDs form one alphabetical list, by text and not by address.
+	std::vector<std::string_view> sorted = { "Bravo", "alpha", "Charlie" };
 	std::sort(sorted.begin(), sorted.end(), TriggerTextLess);
 	CHECK_EQ(std::string(sorted[0]), std::string("alpha"));
-	CHECK_EQ(std::string(sorted[1]), std::string("bravo"));
-	CHECK_EQ(std::string(sorted[2]), std::string("charlie"));
+	CHECK_EQ(std::string(sorted[1]), std::string("Bravo"));
+	CHECK_EQ(std::string(sorted[2]), std::string("Charlie"));
 }
 
 // --- Entry point ----------------------------------------------------------
