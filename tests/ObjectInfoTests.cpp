@@ -360,6 +360,50 @@ static void TestTriggerRowText()
 
 // --- Trigger runtime store ------------------------------------------------
 
+static void TestLongText()
+{
+	// Text much longer than any stack buffer the project used to hold stays
+	// whole: nothing is cut in silence.
+	const std::string longText(5000, 'x');
+	const std::string formatted = Format("[%s]", longText.c_str());
+	CHECK_EQ(formatted.size(), (size_t)5002);
+	CHECK_EQ(formatted.front(), '[');
+	CHECK_EQ(formatted.back(), ']');
+
+	// Appending twice keeps both copies and the text between them.
+	std::string out;
+	AppendFormat(out, "%s", longText.c_str());
+	AppendFormat(out, "-%s", longText.c_str());
+	CHECK_EQ(out.size(), (size_t)10001);
+	CHECK_EQ(out[5000], '-');
+
+	// The wide twin follows the same rule: a short text fits the stack buffer,
+	// a long one is measured and kept whole.
+	const std::wstring wideShort = FormatW(L"%d-%s", 7, L"seven");
+	CHECK_EQ(wideShort == L"7-seven", true);
+
+	const std::wstring wideLong(5000, L'x');
+	const std::wstring wideResult = FormatW(L"[%s]", wideLong.c_str());
+	CHECK_EQ(wideResult.size(), (size_t)5002);
+	CHECK_EQ(wideResult.front(), L'[');
+	CHECK_EQ(wideResult.back(), L']');
+
+	// The buffer holds TEXT_BUFFER_SIZE - 1 characters. One character less
+	// takes the fast path, one more takes the exact path, and neither cuts.
+	const std::string fitsFastPath(TEXT_BUFFER_SIZE - 1, 'f');
+	const std::string needsExactPath(TEXT_BUFFER_SIZE, 'e');
+	CHECK_EQ(Format("%s", fitsFastPath.c_str()).size(), TEXT_BUFFER_SIZE - 1);
+	CHECK_EQ(Format("%s", needsExactPath.c_str()).size(), TEXT_BUFFER_SIZE);
+
+	const std::wstring wideFitsFastPath(TEXT_BUFFER_SIZE - 1, L'f');
+	const std::wstring wideNeedsExactPath(TEXT_BUFFER_SIZE, L'e');
+	CHECK_EQ(FormatW(L"%s", wideFitsFastPath.c_str()).size(), TEXT_BUFFER_SIZE - 1);
+	CHECK_EQ(FormatW(L"%s", wideNeedsExactPath.c_str()).size(), TEXT_BUFFER_SIZE);
+
+	// A short text still goes through the same path.
+	CHECK_EQ(Format("%d-%s", 7, "seven"), std::string("7-seven"));
+}
+
 static void TestTriggerRuntimeStore()
 {
 	// The key and the value types are free: the store is a template.
@@ -610,6 +654,7 @@ int main()
 	TestTriggerPage();
 	TestTriggerRowText();
 	TestTriggerRuntimeStore();
+	TestLongText();
 	TestTransferDestroyedTrigger();
 	TestTriggerTextSort();
 	TestAiTriggerRules();

@@ -138,8 +138,10 @@ DEFINE_HOOK(0x5FACDF, _Options_LoadFromINI, 5)
 	const int itemsCount = pINI->GetKeyCount(section);
 	for (int i = 0; i < itemsCount; ++i)
 	{
-		char value[0x800] = { 0 };
+		char value[TEXT_BUFFER_SIZE] = { 0 };
 		pINI->ReadString(section, pINI->GetKeyName(section, i), "", value);
+		if (std::strlen(value) == TEXT_BUFFER_SIZE - 1)
+			Log("[ObjectInfo] Warning: preset %d is longer than %d characters and was cut\n", i, (int)TEXT_BUFFER_SIZE - 1);
 		ObjectInfoDisplay::DisplayLists.push_back(ParsePresetList(value));
 	}
 
@@ -258,16 +260,16 @@ DEFINE_HOOK(0x4F4583, GScreenClass_DrawOnTop_TheDarkSideOfTheMoon, 6)
 					};
 				auto displayToolTip = [&DrawToolTipText, &offsetX, &offsetY, &pTechno](const wchar_t* pFormat, ...)
 					{
-						wchar_t buffer[0x100] = { 0 };
+						std::wstring text;
 						va_list args;
 						va_start(args, pFormat);
-						vswprintf_s(buffer, _countof(buffer), pFormat, args);
+						AppendFormatVW(text, pFormat, args);
 						va_end(args);
 
 						if (pTechno->Owner)
 						{
 							auto color = pTechno->Owner->Color;
-							DrawToolTipText(buffer, offsetX, offsetY, RGB8882RGB565(color.R, color.G, color.B));
+							DrawToolTipText(text.c_str(), offsetX, offsetY, RGB8882RGB565(color.R, color.G, color.B));
 						}
 					};
 

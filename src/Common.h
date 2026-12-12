@@ -329,12 +329,7 @@ inline void Log(const char* pFormat, ...)
 /// Displays a formatted message in the in-game message list.
 inline void Message(const wchar_t* pFormat, ...)
 {
-	wchar_t buf[0x1000] = { 0 };
-	va_list args;
-	va_start(args, pFormat);
-	vswprintf_s(buf, pFormat, args);
-	va_end(args);
-	MessageListClass::Instance.PrintMessage(buf);
+	MessageListClass::Instance.PrintMessage(FormatW(pFormat).c_str());
 }
 
 // ============================================================================
@@ -535,9 +530,7 @@ void PrintCommonTechnoInfo(TechnoClass* pTechno, const std::string& name, bool a
 
 	if (ObjectInfoDisplay::CanDisplay("uiname", name) || allDisplay)
 	{
-		char missing[0x100] = { 0 };
-		snprintf(missing, sizeof(missing), "MISSING:'%s'", pType->UINameLabel);
-		auto wDefault = A2W(missing);
+		auto wDefault = A2W(Format("MISSING:'%s'", pType->UINameLabel).c_str());
 		displayToolTip(L"%s", GeneralUtils::LoadStringUnlessMissing(pType->UINameLabel, wDefault.c_str()));
 	}
 	if (ObjectInfoDisplay::CanDisplay("id", name) || allDisplay)
