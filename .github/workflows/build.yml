@@ -69,8 +69,10 @@ jobs:
           $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath |
             Select-Object -First 1
           Write-Host "Visual Studio: $vsPath"
+          # The image ships several MSVC toolsets. The build uses the newest
+          # v143 toolset, so take the runtime from the same one, not the oldest.
           $asan = Get-ChildItem -Path "$vsPath\VC\Tools\MSVC\*\bin\Hostx64\x86\clang_rt.asan_dynamic-i386.dll" |
-            Select-Object -First 1
+            Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $asan)
           {
             throw "The ASan runtime DLL is not under $vsPath"
