@@ -53,6 +53,7 @@ static int sFilteredHouseCount = -1; // house count the cache was built for
 // Column widths
 static const int COL_STATUS = 15;
 static const int COL_ID = 90;
+static constexpr int COL_ID_CHARS = 12; // how much of an ID fits the column
 static const int COL_NAME = 190;
 static const int COL_CONDITION = 180;
 static const int COL_WEIGHT = 90;
@@ -518,11 +519,9 @@ void DrawAITriggerDebug()
 		DrawTextOutline(statusW, colX + 4, displayY, color);
 		colX += COL_STATUS;
 
-		// ID (truncated)
-		char idBuf[32] = { 0 };
-		strncpy_s(idBuf, pTrigger->get_ID(), 12);
-		idBuf[12] = '\0';
-		DrawTextInColumn(A2W(idBuf).c_str(), colX + 2, displayY, COL_ID - 4, color);
+		// ID, cut to the width of the column
+		const std::string id = std::string(pTrigger->get_ID()).substr(0, COL_ID_CHARS);
+		DrawTextInColumn(A2W(id.c_str()).c_str(), colX + 2, displayY, COL_ID - 4, color);
 		colX += COL_ID;
 
 		// Name (marquee if too long)

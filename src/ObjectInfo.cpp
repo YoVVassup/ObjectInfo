@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "DisplayValues.h"
 
 bool bObjectInfo = false;
 bool bTriggerDebug = false;
@@ -169,8 +170,9 @@ DEFINE_HOOK(0x4F4583, GScreenClass_DrawOnTop_TheDarkSideOfTheMoon, 6)
 		{
 			if (pTechno->IsMouseHovering || pTechno->IsSelected)
 			{
-				Point2D position;
-				TacticalClass::Instance->CoordsToClient(&pTechno->GetCoords(), &position);
+				// The coord-returning overload hands back the client point directly, so
+				// no pointer to a temporary and no deprecated call into the game.
+				const Point2D position = TacticalClass::Instance->CoordsToClient(pTechno->GetCoords()).first;
 
 				int offsetX = position.X + ObjectInfoDisplay::DisplayOffsetX;
 				int offsetY = position.Y + ObjectInfoDisplay::DisplayOffsetY;
@@ -332,7 +334,7 @@ DEFINE_HOOK(0x4F4583, GScreenClass_DrawOnTop_TheDarkSideOfTheMoon, 6)
 													&& pUnit->Health > 0
 													&& !pUnit->InLimbo)
 												{
-													if (pEntry.Type->ID == pUnitType->ID)
+													if (SameId(pEntry.Type->ID, pUnitType->ID))
 													{
 														missing--;
 													}
@@ -510,11 +512,8 @@ DEFINE_HOOK(0x4F4583, GScreenClass_DrawOnTop_TheDarkSideOfTheMoon, 6)
 						{
 							if (auto const pBldType = abstract_cast<BuildingTypeClass*>(pType))
 							{
-								int power = pBldType->PowerBonus - pBldType->PowerDrain;
-								if (power > 0)
-								{
-									power *= ((double)pBuilding->Health / (double)pBuilding->Type->Strength);
-								}
+								const int power = PowerAtHealth(pBldType->PowerBonus - pBldType->PowerDrain,
+									pBuilding->Health, pBuilding->Type->Strength);
 								append("Power: %d", power);
 								if (pBuilding->Owner)
 									append(", Total Power Output: %d, Total Power Drain: %d", pBuilding->Owner->PowerOutput, pBuilding->Owner->PowerDrain);

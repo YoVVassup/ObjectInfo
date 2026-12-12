@@ -28,6 +28,7 @@
     <ClInclude Include="src\TriggerRowText.h" />
     <ClInclude Include="src\AITriggerRules.h" />
     <ClInclude Include="src\AITriggerListFilter.h" />
+    <ClInclude Include="src\DisplayValues.h" />
     <ClInclude Include="src\Rules.h" />
     <ClInclude Include="src\command.h" />
     <ClInclude Include="src\GeneralUtils.h" />

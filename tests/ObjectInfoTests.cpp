@@ -7,6 +7,7 @@
 // ============================================================================
 
 #include "DisplayList.h"
+#include "DisplayValues.h"
 #include "TextFormat.h"
 #include "TriggerPaging.h"
 #include "TriggerRowText.h"
@@ -79,6 +80,29 @@ static void CheckEqual(const T& actual, const T& expected, const char* what, int
 #define CHECK_EQ(actual, expected) CheckEqual((actual), (expected), #actual, __LINE__)
 
 // --- ObjectInfoDisplay::CanDisplay ---------------------------------------
+
+// --- DisplayValues: SameId and PowerAtHealth -----------------------------
+
+static void TestDisplayValues()
+{
+	// Two separate arrays with the same text are the same type. A plain == on
+	// the arrays compares addresses and answers false here.
+	char left[0x18] = "GDIGEN";
+	char right[0x18] = "GDIGEN";
+	char other[0x18] = "GDIWEAP";
+	CHECK_EQ(SameId(left, right), true);
+	CHECK_EQ(SameId(left, other), false);
+	CHECK_EQ(SameId(left, nullptr), false);
+
+	// Power follows health and is rounded, not cut: 50 power at a third of the
+	// health is 17, and a plain cast to int would give 16.
+	CHECK_EQ(PowerAtHealth(100, 50, 100), 50);
+	CHECK_EQ(PowerAtHealth(50, 33, 100), 17);
+	CHECK_EQ(PowerAtHealth(100, 0, 100), 0);
+	CHECK_EQ(PowerAtHealth(100, 150, 100), 100);
+	CHECK_EQ(PowerAtHealth(100, 50, 0), 100);
+	CHECK_EQ(PowerAtHealth(-20, 50, 100), -20);
+}
 
 static void TestCanDisplay()
 {
@@ -756,6 +780,7 @@ int main()
 		return RunAsanProbe();
 #endif
 
+	TestDisplayValues();
 	TestCanDisplay();
 	TestPresetParsing();
 	TestRgb565();
