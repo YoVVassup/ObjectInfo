@@ -34,3 +34,39 @@ jobs:
 
       - name: Run tests
         run: .\${{ matrix.configuration }}\ObjectInfoTests.exe
+
+  asan:
+    name: AddressSanitizer (Debug)
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Add msbuild to PATH
+        uses: microsoft/setup-msbuild@v3
+
+      # EnableASAN adds /fsanitize=address to the compiler and the ASan runtime
+      # to the link. A run that trips the sanitizer fails the job.
+      - name: Build Debug with AddressSanitizer
+        run: >
+          msbuild ObjectInfo.sln
+          /p:Configuration=Debug
+          /p:Platform=x86
+          /p:EnableASAN=true
+          /m
+          /v:m
+          /nologo
+
+      # The test exe loads the ASan runtime DLL, so it must sit next to it.
+      - name: Run tests under AddressSanitizer
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -property installationPath
+          $asan = Get-ChildItem "$vsPath\VC\Tools\MSVC\*\bin\Hostx64\x86\clang_rt.asan_dynamic-i386.dll" |
+            Select-Object -First 1
+          Copy-Item $asan.FullName .\Debug\
+          .\Debug\ObjectInfoTests.exe
