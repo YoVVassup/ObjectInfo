@@ -9,7 +9,8 @@
 
 int TriggerDebugStartX = 10;
 int TriggerDebugStartY = 180;
-int HoveredTriggerIndex = -100;
+int HoveredTriggerRow = -1;
+TriggerButton HoveredButton = TriggerButton::None;
 int PageTriggerCount = RECT_COUNT;
 int CurrentPage = 0;
 CurrentMode Mode = ForceRun;
@@ -505,107 +506,84 @@ DEFINE_HOOK(0x69300B, ScrollClass_MouseUpdate_SkipMouseActionUpdate, 6)
 				rect.Y <= mousePosition.Y && mousePosition.Y <= rect.Y + rect.Height;
 		};
 
+	// The hover code says the panel takes the mouse and skips the game code.
+	auto consumeHover = [&]() {
+		R->Stack(STACK_OFFS(0x30, -0x24), 0);
+		R->EAX(Action::None);
+		return SkipGameCode;
+	};
+
 	if (bTriggerDebug)
 	{
-		HoveredTriggerIndex = -100;
+		HoveredTriggerRow = -1;
+		HoveredButton = TriggerButton::None;
 		ModeIndex = -1;
 		for (int i = 0; i < PageTriggerCount; ++i)
 		{
 			if (isInRect(TriggerDebugRect[i]))
 			{
-				HoveredTriggerIndex = i + CurrentPage * PageTriggerCount;
-				R->Stack(STACK_OFFS(0x30, -0x24), 0);
-				R->EAX(Action::None);
-				return SkipGameCode;
+				// The row is page relative, like the click rectangles it came from.
+				HoveredTriggerRow = i;
+				return consumeHover();
 			}
 		}
-		if (isInRect(TriggerDebugPageUp))
+
+		// The buttons in the order they are drawn: Page Up, Page Down, Details,
+		// Sort, Search, Enable Timer-modified.
+		const std::pair<const RectangleStruct*, TriggerButton> buttons[] = {
+			{ &TriggerDebugPageUp,        TriggerButton::PageUp },
+			{ &TriggerDebugPageDown,      TriggerButton::PageDown },
+			{ &TriggerDebugDetailed,      TriggerButton::Details },
+			{ &TriggerDebugSort,          TriggerButton::Sort },
+			{ &TriggerDebugSearch,        TriggerButton::Search },
+			{ &TriggerDebugEnableModified, TriggerButton::EnableModified },
+		};
+
+		for (const auto& [pRect, button] : buttons)
 		{
-			HoveredTriggerIndex = -1;
-			R->Stack(STACK_OFFS(0x30, -0x24), 0);
-			R->EAX(Action::None);
-			return SkipGameCode;
-		}
-		if (isInRect(TriggerDebugPageDown))
-		{
-			HoveredTriggerIndex = -2;
-			R->Stack(STACK_OFFS(0x30, -0x24), 0);
-			R->EAX(Action::None);
-			return SkipGameCode;
-		}
-		if (isInRect(TriggerDebugDetailed))
-		{
-			HoveredTriggerIndex = -3;
-			R->Stack(STACK_OFFS(0x30, -0x24), 0);
-			R->EAX(Action::None);
-			return SkipGameCode;
-		}
-		if (isInRect(TriggerDebugSort))
-		{
-			HoveredTriggerIndex = -4;
-			R->Stack(STACK_OFFS(0x30, -0x24), 0);
-			R->EAX(Action::None);
-			return SkipGameCode;
-		}
-		if (isInRect(TriggerDebugSearch))
-		{
-			HoveredTriggerIndex = -5;
-			R->Stack(STACK_OFFS(0x30, -0x24), 0);
-			R->EAX(Action::None);
-			return SkipGameCode;
-		}
-		if (isInRect(TriggerDebugEnableModified))
-		{
-			HoveredTriggerIndex = -6;
-			R->Stack(STACK_OFFS(0x30, -0x24), 0);
-			R->EAX(Action::None);
-			return SkipGameCode;
+			if (isInRect(*pRect))
+			{
+				HoveredButton = button;
+				return consumeHover();
+			}
 		}
 		for (int i = 0; i < ModeCount; ++i)
 		{
 			if (isInRect(TriggerDebugMode[i]))
 			{
 				ModeIndex = i;
-				R->Stack(STACK_OFFS(0x30, -0x24), 0);
-				R->EAX(Action::None);
-				return SkipGameCode;
+				return consumeHover();
 			}
 		}
 	}
 
 	if (bAITriggerDebug)
 	{
-		AITriggerDebugHoveredIndex = -100;
+		AITriggerDebugHoveredRow = -1;
+		AITriggerHoveredButton = AITriggerButton::None;
 		for (int i = 0; i < AITriggerDebugPageItemCount; ++i)
 		{
 			if (isInRect(AITriggerDebugRect[i]))
 			{
-				AITriggerDebugHoveredIndex = i;
-				R->Stack(STACK_OFFS(0x30, -0x24), 0);
-				R->EAX(Action::None);
-				return SkipGameCode;
+				AITriggerDebugHoveredRow = i;
+				return consumeHover();
 			}
 		}
-		if (isInRect(AITriggerDebugPageUp))
+
+		// The buttons in the order they are drawn: Page Up, Page Down, house.
+		const std::pair<const RectangleStruct*, AITriggerButton> buttons[] = {
+			{ &AITriggerDebugPageUp,    AITriggerButton::PageUp },
+			{ &AITriggerDebugPageDown,  AITriggerButton::PageDown },
+			{ &AITriggerDebugHouseLeft, AITriggerButton::HouseLeft },
+		};
+
+		for (const auto& [pRect, button] : buttons)
 		{
-			AITriggerDebugHoveredIndex = -1;
-			R->Stack(STACK_OFFS(0x30, -0x24), 0);
-			R->EAX(Action::None);
-			return SkipGameCode;
-		}
-		if (isInRect(AITriggerDebugPageDown))
-		{
-			AITriggerDebugHoveredIndex = -2;
-			R->Stack(STACK_OFFS(0x30, -0x24), 0);
-			R->EAX(Action::None);
-			return SkipGameCode;
-		}
-		if (isInRect(AITriggerDebugHouseLeft))
-		{
-			AITriggerDebugHoveredIndex = -3;
-			R->Stack(STACK_OFFS(0x30, -0x24), 0);
-			R->EAX(Action::None);
-			return SkipGameCode;
+			if (isInRect(*pRect))
+			{
+				AITriggerHoveredButton = button;
+				return consumeHover();
+			}
 		}
 	}
 
@@ -616,13 +594,22 @@ DEFINE_HOOK(0x6931A5, ScrollClass_WindowsProcedure_PressLeftMouseButton, 6)
 {
 	enum { SkipGameCode = 0x6931B4 };
 
+	// The click code says a panel layer took the press.
+	auto consumeClick = [&]() {
+		bPressedInButtonsLayer = true;
+		R->Stack(STACK_OFFS(0x28, 0x8), 0);
+		R->EAX(Action::None);
+		return SkipGameCode;
+	};
+
 	if (bTriggerDebug)
 	{
-		if (HoveredTriggerIndex >= 0)
+		if (HoveredTriggerRow >= 0)
 		{
-			if (HoveredTriggerIndex < (int)SortedAllTriggers.size())
+			const int index = PanelRowIndex(CurrentPage, PageTriggerCount, HoveredTriggerRow, (int)SortedAllTriggers.size());
+			if (index >= 0)
 			{
-				auto& obj = SortedAllTriggers[HoveredTriggerIndex];
+				auto& obj = SortedAllTriggers[index];
 				if (auto pTrigger = obj.pTrigger)
 				{
 					ProcessTriggers(pTrigger);
@@ -654,16 +641,13 @@ DEFINE_HOOK(0x6931A5, ScrollClass_WindowsProcedure_PressLeftMouseButton, 6)
 					}
 				}
 			}
-			bPressedInButtonsLayer = true;
-			R->Stack(STACK_OFFS(0x28, 0x8), 0);
-			R->EAX(Action::None);
-			return SkipGameCode;
+			return consumeClick();
 		}
-		else if (HoveredTriggerIndex > -100)
+		else if (HoveredButton != TriggerButton::None)
 		{
-			switch (HoveredTriggerIndex)
+			switch (HoveredButton)
 			{
-			case -1:
+			case TriggerButton::PageUp:
 			{
 				if (CurrentPage > 0)
 				{
@@ -671,7 +655,7 @@ DEFINE_HOOK(0x6931A5, ScrollClass_WindowsProcedure_PressLeftMouseButton, 6)
 				}
 				break;
 			}
-			case -2:
+			case TriggerButton::PageDown:
 			{
 				if (!bTriggerDebugPageEnd)
 				{
@@ -679,19 +663,19 @@ DEFINE_HOOK(0x6931A5, ScrollClass_WindowsProcedure_PressLeftMouseButton, 6)
 				}
 				break;
 			}
-			case -3:
+			case TriggerButton::Details:
 			{
 				bTriggerDebugDetailed = !bTriggerDebugDetailed;
 				break;
 			}
-			case -4:
+			case TriggerButton::Sort:
 			{
 				Sort = TriggerSort(Sort + 1);
 				if (Sort == end)
 					Sort = Raw;
 				break;
 			}
-			case -5:
+			case TriggerButton::Search:
 			{
 				if (!MessageListClass::Instance.HasEditFocus())
 				{
@@ -701,7 +685,7 @@ DEFINE_HOOK(0x6931A5, ScrollClass_WindowsProcedure_PressLeftMouseButton, 6)
 				}
 				break;
 			}
-			case -6:
+			case TriggerButton::EnableModified:
 			{
 				for (int i = 0; i < TriggerClass::Array.Count; i++) {
 					auto pTrigger = TriggerClass::Array.GetItem(i);
@@ -719,35 +703,27 @@ DEFINE_HOOK(0x6931A5, ScrollClass_WindowsProcedure_PressLeftMouseButton, 6)
 			default:
 				break;
 			}
-			bPressedInButtonsLayer = true;
-			R->Stack(STACK_OFFS(0x28, 0x8), 0);
-			R->EAX(Action::None);
+			consumeClick();
 		}
 		else if (ModeIndex > -1)
 		{
 			Mode = CurrentMode(ModeIndex);
-			bPressedInButtonsLayer = true;
 			if (Mode == ChangeTimer && !MessageListClass::Instance.HasEditFocus())
 			{
 				MessageListClass::Instance.RemoveEdit();
 				MessageListClass::Instance.AddEdit(0, TextPrintType::BrightColor, L"");
 				bTriggerDebugTimerEdited = true;
 			}
-			R->Stack(STACK_OFFS(0x28, 0x8), 0);
-			R->EAX(Action::None);
-			return SkipGameCode;
+			return consumeClick();
 		}
 	}
 
 	if (bAITriggerDebug)
 	{
-		if (AITriggerDebugHoveredIndex != -100)
+		if (AITriggerDebugHoveredRow >= 0 || AITriggerHoveredButton != AITriggerButton::None)
 		{
 			HandleAITriggerDebugClick();
-			bPressedInButtonsLayer = true;
-			R->Stack(STACK_OFFS(0x28, 0x8), 0);
-			R->EAX(Action::None);
-			return SkipGameCode;
+			return consumeClick();
 		}
 	}
 

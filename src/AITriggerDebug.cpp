@@ -1,5 +1,7 @@
 #include "Common.h"
+#include "AITriggerListFilter.h"
 #include "AITriggerRules.h"
+#include "TriggerPaging.h"
 #include <WWMouseClass.h>
 
 // The panel names the game's AI enums through Ai* values. Every enumerator is
@@ -28,7 +30,8 @@ constexpr bool MirroredAiEnumsAgree()
 static_assert(MirroredAiEnumsAgree(), "AITriggerRules.h no longer matches the game enums");
 
 bool bAITriggerDebug = false;
-int AITriggerDebugHoveredIndex = -100;
+int AITriggerDebugHoveredRow = -1;
+AITriggerButton AITriggerHoveredButton = AITriggerButton::None;
 int AITriggerDebugPage = 0;
 int AITriggerDebugSelectedHouse = -1;
 int AITriggerDebugPageItemCount = 0;
@@ -44,7 +47,8 @@ static const int AITriggerDebugPerPage = 30;
 
 // Cached filtered triggers to avoid O(N) rescan on every click
 static std::vector<AITriggerTypeClass*> sFilteredTriggers;
-static int sFilteredHouseIndex = -2; // invalid sentinel to force initial rebuild
+static int sFilteredHouseIndex = AiTriggerCacheEmpty;
+static int sFilteredHouseCount = -1; // house count the cache was built for
 
 // Column widths
 static const int COL_STATUS = 15;
@@ -72,7 +76,7 @@ void AITriggerDebugClass::Execute(WWKey eInput) const
 	{
 		AITriggerDebugPage = 0;
 		AITriggerDebugSelectedHouse = -1;
-		sFilteredHouseIndex = -2;
+		sFilteredHouseIndex = AiTriggerCacheEmpty;
 		AITriggerDebugMarqueeOffset = 0;
 		AITriggerDebugMarqueeTimer = 0;
 	}
@@ -83,17 +87,10 @@ void AITriggerDebugPageUpClass::Execute(WWKey eInput) const
 	if (bAITriggerDebug)
 	{
 		AITriggerDebugMarqueeOffset = 0;
-		if (AITriggerDebugPage > 0)
-			AITriggerDebugPage--;
-		else
-		{
-			std::vector<HouseClass*> aiHouses;
-			GetAIHouses(aiHouses);
-			int total = GetTotalRelevantTriggers(aiHouses, AITriggerDebugSelectedHouse);
-			int maxPage = (total + AITriggerDebugPerPage - 1) / AITriggerDebugPerPage - 1;
-			if (maxPage > 0)
-				AITriggerDebugPage = maxPage;
-		}
+		std::vector<HouseClass*> aiHouses;
+		GetAIHouses(aiHouses);
+		const int total = GetTotalRelevantTriggers(aiHouses, AITriggerDebugSelectedHouse);
+		AITriggerDebugPage = AiPageAfterPageUp(AITriggerDebugPage, total, AITriggerDebugPerPage);
 	}
 }
 
@@ -104,13 +101,8 @@ void AITriggerDebugPageDownClass::Execute(WWKey eInput) const
 		AITriggerDebugMarqueeOffset = 0;
 		std::vector<HouseClass*> aiHouses;
 		GetAIHouses(aiHouses);
-		int total = GetTotalRelevantTriggers(aiHouses, AITriggerDebugSelectedHouse);
-		int maxPage = (total + AITriggerDebugPerPage - 1) / AITriggerDebugPerPage - 1;
-		if (maxPage < 0) maxPage = 0;
-
-		AITriggerDebugPage++;
-		if (AITriggerDebugPage > maxPage)
-			AITriggerDebugPage = 0;
+		const int total = GetTotalRelevantTriggers(aiHouses, AITriggerDebugSelectedHouse);
+		AITriggerDebugPage = AiPageAfterPageDown(AITriggerDebugPage, total, AITriggerDebugPerPage);
 	}
 }
 
@@ -118,10 +110,9 @@ static const char* GetSideName(int sideIndex)
 {
 	if (sideIndex == 0)
 		return "All";
-	int arrayIdx = sideIndex - 1;
-	if (arrayIdx >= 0 && arrayIdx < SideClass::Array.Count)
-		return SideClass::Array.GetItem(arrayIdx)->get_ID();
-	return "Unknown";
+
+	const int index = AiSideArrayIndex(sideIndex, SideClass::Array.Count);
+	return index >= 0 ? SideClass::Array.GetItem(index)->get_ID() : "Unknown";
 }
 
 static HouseClass* FindEnemyHouse(HouseClass* pHouse)
@@ -135,11 +126,27 @@ static HouseClass* FindEnemyHouse(HouseClass* pHouse)
 	for (int i = 0; i < HouseClass::Array.Count; i++)
 	{
 		auto pOther = HouseClass::Array.GetItem(i);
-		if (!pOther || pOther == pHouse || pOther->Defeated || pOther->IsObserver())
+		AiHouseFacts facts{
+			.present = pOther != nullptr,
+			.defeated = pOther && pOther->Defeated,
+			.sameHouse = pOther == pHouse };
+
+		// Most houses leave here without a call into the engine.
+		if (!AiHouseWorthChecking(facts))
 			continue;
-		if (pOther->Type->MultiplayPassive)
+
+		// The remaining facts cost a call each, so they are read one at a time,
+		// in the order the panel always used, and a rejecting fact ends the turn.
+		facts.observer = pOther->IsObserver();
+		if (facts.observer)
 			continue;
-		if (pHouse->IsAlliedWith(pOther))
+
+		facts.multiplayPassive = pOther->Type->MultiplayPassive;
+		if (facts.multiplayPassive)
+			continue;
+
+		facts.allied = pHouse->IsAlliedWith(pOther);
+		if (!AiHouseIsEnemyCandidate(facts))
 			continue;
 
 		for (auto& node : pHouse->AngerNodes)
@@ -160,7 +167,14 @@ static HouseClass* FindCivilianHouse()
 	for (int i = 0; i < HouseClass::Array.Count; i++)
 	{
 		auto pHouse = HouseClass::Array.GetItem(i);
-		if (pHouse && pHouse->Type && pHouse->Type->MultiplayPassive && !pHouse->Defeated)
+		if (!pHouse || pHouse->Defeated)
+			continue;
+
+		const AiHouseFacts facts{
+			.present = true,
+			.multiplayPassive = pHouse->Type && pHouse->Type->MultiplayPassive };
+
+		if (AiHouseIsCivilian(facts))
 			return pHouse;
 	}
 	return nullptr;
@@ -197,7 +211,12 @@ static bool IsHouseAIControlled(HouseClass* pHouse)
 {
 	if (!pHouse || pHouse->Defeated)
 		return false;
-	return !pHouse->IsControlledByHuman();
+
+	const AiHouseFacts facts{
+		.present = true,
+		.humanControlled = pHouse->IsControlledByHuman() };
+
+	return AiHouseIsListed(facts);
 }
 
 static void GetAIHouses(std::vector<HouseClass*>& out)
@@ -212,13 +231,13 @@ static void GetAIHouses(std::vector<HouseClass*>& out)
 
 static void RebuildFilteredCache(const std::vector<HouseClass*>& aiHouses, int selectedHouse)
 {
-	if (selectedHouse == sFilteredHouseIndex)
+	const int houseCount = (int)aiHouses.size();
+	if (AiTriggerCacheIsValid(sFilteredHouseIndex, sFilteredHouseCount, selectedHouse, houseCount))
 		return;
-
-	const AiHouseSelection selection = AiHouseSelectionFor(selectedHouse, (int)aiHouses.size());
 
 	sFilteredTriggers.clear();
 	sFilteredHouseIndex = selectedHouse;
+	sFilteredHouseCount = houseCount;
 
 	for (int i = 0; i < AITriggerTypeClass::Array.Count; i++)
 	{
@@ -226,7 +245,7 @@ static void RebuildFilteredCache(const std::vector<HouseClass*>& aiHouses, int s
 		if (!pTrigger)
 			continue;
 
-		const bool belongs = AiTriggerBelongsToHouseList(selection, selectedHouse, (int)aiHouses.size(),
+		const bool belongs = AiTriggerBelongsToHouseList(selectedHouse, (int)aiHouses.size(),
 			[&](int house) { return IsTriggerRelevantForHouse(pTrigger, aiHouses[house]); });
 
 		if (belongs)
@@ -240,12 +259,21 @@ static int GetTotalRelevantTriggers(const std::vector<HouseClass*>& aiHouses, in
 	return (int)sFilteredTriggers.size();
 }
 
-static AITriggerTypeClass* GetAITriggerAtIndex(int hoveredIndex)
+/// Refreshes the list and the page at once, without waiting for the panel to
+/// draw. The cache key holds the new selection, so the reset of the cache state
+/// before this call is not needed.
+static void RefreshAfterHouseChange(AiHouseChange change, const std::vector<HouseClass*>& aiHouses)
 {
-	if (hoveredIndex < 0 || hoveredIndex >= (int)sFilteredTriggers.size())
-		return nullptr;
+	const int total = GetTotalRelevantTriggers(aiHouses, AITriggerDebugSelectedHouse);
+	AITriggerDebugPage = AiPageAfterHouseChange(change, AITriggerDebugPage, total, AITriggerDebugPerPage);
+}
 
-	return sFilteredTriggers[hoveredIndex];
+/// The trigger under the mouse. The row is page relative, the list is not; the
+/// conversion and both range checks live in PanelRowIndex.
+static AITriggerTypeClass* GetHoveredAITrigger()
+{
+	const int index = PanelRowIndex(AITriggerDebugPage, AITriggerDebugPerPage, AITriggerDebugHoveredRow, (int)sFilteredTriggers.size());
+	return index < 0 ? nullptr : sFilteredTriggers[index];
 }
 
 static int DrawTextInColumn(const wchar_t* text, int x, int y, int maxWidth, int color, bool marquee = false)
@@ -360,7 +388,10 @@ void DrawAITriggerDebug()
 		}
 		else
 		{
+			// The selected house left the game: fall back to all houses and keep
+			// the page inside the new list right away.
 			AITriggerDebugSelectedHouse = -1;
+			RefreshAfterHouseChange(AiHouseChange::LeftGame, aiHouses);
 			houseNav = L"< All AI Houses >";
 		}
 	}
@@ -379,13 +410,9 @@ void DrawAITriggerDebug()
 		upRight = DrawTextButton(L"Page Down", upRight + 10, displayY, COLOR_WHITE, AITriggerDebugPageDown);
 
 		// Page indicator
-		int totalPages = (GetTotalRelevantTriggers(aiHouses, AITriggerDebugSelectedHouse) + perPage - 1) / perPage;
-		if (totalPages < 1) totalPages = 1;
-		int maxPage = totalPages - 1;
-		if (AITriggerDebugPage > maxPage)
-			AITriggerDebugPage = maxPage;
-		if (AITriggerDebugPage < 0)
-			AITriggerDebugPage = 0;
+		const int total = GetTotalRelevantTriggers(aiHouses, AITriggerDebugSelectedHouse);
+		const int totalPages = AiPageCount(total, perPage);
+		AITriggerDebugPage = AiClampPage(AITriggerDebugPage, total, perPage);
 		std::wstring pageInfo = A2W(Format("Page %d/%d", AITriggerDebugPage + 1, totalPages).c_str());
 		DrawTextOutline(pageInfo.c_str(), upRight + 10, displayY, COLOR_PAGE_INFO);
 
@@ -553,17 +580,17 @@ void DrawAITriggerDebug()
 
 void HandleAITriggerDebugClick()
 {
-	if (AITriggerDebugHoveredIndex >= 0)
+	if (AITriggerDebugHoveredRow >= 0)
 	{
-		AITriggerTypeClass* pTrigger = GetAITriggerAtIndex(AITriggerDebugHoveredIndex);
+		AITriggerTypeClass* pTrigger = GetHoveredAITrigger();
 		if (!pTrigger)
 			return;
 
 		// Check if click is on status column
-		RectangleStruct rect = AITriggerDebugRect[AITriggerDebugHoveredIndex];
+		RectangleStruct rect = AITriggerDebugRect[AITriggerDebugHoveredRow];
 		int mouseX = WWMouseClass::Instance->XY1.X;
 
-		if (mouseX < rect.X + COL_STATUS)
+		if (AiClickOnStatusColumn(mouseX, rect.X, COL_STATUS))
 		{
 			pTrigger->IsEnabled = !pTrigger->IsEnabled;
 			Message(L"%s: %s", A2W(pTrigger->get_ID()).c_str(),
@@ -601,28 +628,28 @@ void HandleAITriggerDebugClick()
 			Message(L"%s", A2W(detail.c_str()).c_str());
 		}
 	}
-	else if (AITriggerDebugHoveredIndex > -100)
+	else if (AITriggerHoveredButton != AITriggerButton::None)
 	{
-		switch (AITriggerDebugHoveredIndex)
+		switch (AITriggerHoveredButton)
 		{
-		case -1:
-			if (AITriggerDebugPage > 0)
-				AITriggerDebugPage--;
+		case AITriggerButton::PageUp:
+			// The same rule as the hotkey, over the list of the last draw.
+			AITriggerDebugPage = AiPageAfterPageUp(AITriggerDebugPage, (int)sFilteredTriggers.size(), AITriggerDebugPerPage);
 			break;
-		case -2:
-			AITriggerDebugPage++;
+		case AITriggerButton::PageDown:
+		{
+			// The same rule as the hotkey, over the list of the last draw.
+			AITriggerDebugPage = AiPageAfterPageDown(AITriggerDebugPage, (int)sFilteredTriggers.size(), AITriggerDebugPerPage);
 			break;
-		case -3:
+		}
+		case AITriggerButton::HouseLeft:
 		{
 			std::vector<HouseClass*> aiHouses;
 			GetAIHouses(aiHouses);
 			if (!aiHouses.empty())
 			{
-				AITriggerDebugSelectedHouse++;
-				if (AITriggerDebugSelectedHouse >= (int)aiHouses.size())
-					AITriggerDebugSelectedHouse = -1;
-				sFilteredHouseIndex = -2;
-				AITriggerDebugPage = 0;
+				AITriggerDebugSelectedHouse = AiNextHouse(AITriggerDebugSelectedHouse, (int)aiHouses.size());
+				RefreshAfterHouseChange(AiHouseChange::Picked, aiHouses);
 				AITriggerDebugMarqueeOffset = 0;
 			}
 			break;
@@ -635,10 +662,10 @@ void HandleAITriggerDebugClick()
 
 void HandleAITriggerDebugNumpad()
 {
-	if (!bAITriggerDebug || AITriggerDebugHoveredIndex < 0)
+	if (!bAITriggerDebug)
 		return;
 
-	AITriggerTypeClass* pTrigger = GetAITriggerAtIndex(AITriggerDebugHoveredIndex);
+	AITriggerTypeClass* pTrigger = GetHoveredAITrigger();
 	if (!pTrigger)
 		return;
 
@@ -648,21 +675,11 @@ void HandleAITriggerDebugNumpad()
 	if (!numpadPlus && !numpadMinus)
 		return;
 
-	double step = 1.0;
-	if (GetAsyncKeyState(VK_CONTROL) & 0x8000)
-		step = 10.0;
-	else if (GetAsyncKeyState(VK_SHIFT) & 0x8000)
-		step = 0.1;
+	const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+	const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
 
-	if (numpadPlus)
-		pTrigger->Weight_Current += step;
-	else
-		pTrigger->Weight_Current -= step;
-
-	if (pTrigger->Weight_Current < pTrigger->Weight_Minimum)
-		pTrigger->Weight_Current = pTrigger->Weight_Minimum;
-	if (pTrigger->Weight_Current > pTrigger->Weight_Maximum)
-		pTrigger->Weight_Current = pTrigger->Weight_Maximum;
+	pTrigger->Weight_Current = AiWeightAfterStep(pTrigger->Weight_Current, numpadPlus, ctrl, shift,
+		pTrigger->Weight_Minimum, pTrigger->Weight_Maximum);
 
 	Message(L"%s weight: %.1f (Numpad+/-: 1, Ctrl: 10, Shift: 0.1)", A2W(pTrigger->get_ID()).c_str(), pTrigger->Weight_Current);
 }

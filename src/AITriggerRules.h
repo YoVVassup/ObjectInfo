@@ -1,7 +1,7 @@
 #pragma once
 
 // ============================================================================
-// AITriggerRules.h - Names and rules of the AI trigger panel
+// AITriggerRules.h - Names and house rules of the AI trigger panel
 //
 // The game enums live in YRpp. This header declares equal ones with the same
 // values, and AITriggerDebug.cpp asserts every value, so a change in YRpp stops
@@ -80,6 +80,17 @@ inline AiConditionInfo AiConditionInfoFor(int condition)
 	}
 }
 
+/// Index in the side list for a trigger side index, or -1 when there is no such
+/// entry. Side index 0 means all sides and has no list entry.
+inline int AiSideArrayIndex(int sideIndex, int sideCount)
+{
+	if (sideIndex <= 0)
+		return -1;
+
+	const int index = sideIndex - 1;
+	return index < sideCount ? index : -1;
+}
+
 /// Panel name of an owner scope, from the raw value of AITriggerHouseType.
 inline const char* AiHouseScopeName(int scope)
 {
@@ -108,41 +119,48 @@ inline const char* AiComparatorOperator(int kind)
 	}
 }
 
-/// Which houses the AI trigger list is built for.
-enum class AiHouseSelection
+/// The facts about a house that the AI panel decides on. The caller reads them
+/// from the engine object once.
+struct AiHouseFacts
 {
-	All,  // every AI house
-	One,  // the selected house
-	None  // the selected index is past the end of the list
+	bool present = false;
+	bool defeated = false;
+	bool humanControlled = false;
+	bool allied = false;
+	bool observer = false;
+	bool multiplayPassive = false;
+	bool sameHouse = false;
 };
 
-/// Selection from a selected index, where -1 means all houses.
-inline AiHouseSelection AiHouseSelectionFor(int selectedHouse, int houseCount)
+/// True when the house exists and is still in the game.
+inline bool AiHouseIsAlive(const AiHouseFacts& house)
 {
-	if (selectedHouse < 0)
-		return AiHouseSelection::All;
-	return selectedHouse < houseCount ? AiHouseSelection::One : AiHouseSelection::None;
+	return house.present && !house.defeated;
 }
 
-/// True when a trigger belongs to the list of this selection. matchesHouse is
-/// asked about one house at a time and stops at the first match; for the All
-/// selection the caller owns the list of houses. An index past the end shows
-/// every trigger, as the panel did before this rule moved here.
-template<typename MatchesHouse>
-inline bool AiTriggerBelongsToHouseList(AiHouseSelection selection, int selectedHouse, int houseCount, MatchesHouse matchesHouse)
+/// True when the AI panel lists this house.
+inline bool AiHouseIsListed(const AiHouseFacts& house)
 {
-	switch (selection)
-	{
-	case AiHouseSelection::One:
-		return matchesHouse(selectedHouse);
-	case AiHouseSelection::All:
-		for (int i = 0; i < houseCount; ++i)
-			if (matchesHouse(i))
-				return true;
-		return false;
-	default:
-		return true;
-	}
+	return AiHouseIsAlive(house) && !house.humanControlled;
+}
+
+/// True when an enemy candidate is worth the remaining facts. These need no
+/// engine call, so a caller can fill them first and stop here.
+inline bool AiHouseWorthChecking(const AiHouseFacts& house)
+{
+	return AiHouseIsAlive(house) && !house.sameHouse;
+}
+
+/// True when this house can be the enemy of the panel's house.
+inline bool AiHouseIsEnemyCandidate(const AiHouseFacts& house)
+{
+	return AiHouseWorthChecking(house) && !house.observer && !house.multiplayPassive && !house.allied;
+}
+
+/// True when this house is a neutral house.
+inline bool AiHouseIsCivilian(const AiHouseFacts& house)
+{
+	return AiHouseIsAlive(house) && house.multiplayPassive;
 }
 
 /// Owner rule of an AI trigger. singleMatches means the trigger's house type is
@@ -156,4 +174,22 @@ inline bool AiTriggerMatchesHouse(int scope, bool singleMatches, int triggerSide
 	case AiHouseScope::Any:    return triggerSideIndex == 0 || triggerSideIndex - 1 == houseSideIndex;
 	default:                   return true;
 	}
+}
+
+/// New weight after one press of the weight keys, held inside the range of the
+/// trigger. Ctrl gives ten steps, Shift a tenth of one.
+inline double AiWeightAfterStep(double weight, bool up, bool ctrl, bool shift, double minimum, double maximum)
+{
+	double step = 1.0;
+	if (ctrl)
+		step = 10.0;
+	else if (shift)
+		step = 0.1;
+
+	const double next = up ? weight + step : weight - step;
+	if (next < minimum)
+		return minimum;
+	if (next > maximum)
+		return maximum;
+	return next;
 }

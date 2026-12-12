@@ -155,7 +155,20 @@ extern int AITriggerDebugStartX;
 extern int AITriggerDebugStartY;
 
 // --- Trigger debug panel state ---
-extern int HoveredTriggerIndex;       // Index of trigger under mouse (-100 = none)
+/// Button of the Trigger Debug panel under the mouse.
+enum class TriggerButton
+{
+	None,
+	PageUp,
+	PageDown,
+	Details,
+	Sort,
+	Search,
+	EnableModified
+};
+
+extern int HoveredTriggerRow;         // Row of the page under mouse (-1 = none)
+extern TriggerButton HoveredButton;   // Button under mouse
 extern int PageTriggerCount;          // Actual number of triggers shown per page
 extern int CurrentPage;               // Current page index
 extern CurrentMode Mode;              // Active action mode
@@ -176,8 +189,18 @@ extern RectangleStruct TriggerDebugEnableModified;
 #define AI_TRIGGER_RECT_COUNT 256
 
 // --- AI Trigger debug panel state ---
+/// Button of the AI Trigger Debug panel under the mouse.
+enum class AITriggerButton
+{
+	None,
+	PageUp,
+	PageDown,
+	HouseLeft
+};
+
 extern bool bAITriggerDebug;
-extern int AITriggerDebugHoveredIndex;
+extern int AITriggerDebugHoveredRow;      // Row of the page under mouse (-1 = none)
+extern AITriggerButton AITriggerHoveredButton; // Button under mouse
 extern int AITriggerDebugPage;
 extern int AITriggerDebugSelectedHouse;
 extern int AITriggerDebugPageItemCount;

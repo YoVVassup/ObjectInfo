@@ -13,6 +13,7 @@
 #include "TriggerRuntimeStore.h"
 #include "TriggerSearch.h"
 #include "TriggerListSort.h"
+#include "AITriggerListFilter.h"
 #include "AITriggerRules.h"
 
 #include <algorithm>
@@ -41,6 +42,12 @@ static std::string Describe(const std::string& value) { return value; }
 static std::string Describe(bool value) { return value ? "true" : "false"; }
 static std::string Describe(int value) { return std::to_string(value); }
 static std::string Describe(size_t value) { return std::to_string(value); }
+static std::string Describe(double value)
+{
+	char text[32];
+	std::snprintf(text, sizeof(text), "%.4f", value);
+	return text;
+}
 
 static std::string Describe(const std::vector<std::string>& value)
 {
@@ -572,34 +579,141 @@ static void TestAiTriggerRules()
 	CHECK_EQ(AiConditionInfoFor(7).target == AiConditionTarget::Neutral, true);
 	CHECK_EQ(AiConditionInfoFor(8).target == AiConditionTarget::Unknown, true);
 
-	// The list is built for all houses, for one house, or for none when the
-	// selected index is past the end of the list.
-	CHECK_EQ(AiHouseSelectionFor(-1, 3) == AiHouseSelection::All, true);
-	CHECK_EQ(AiHouseSelectionFor(0, 3) == AiHouseSelection::One, true);
-	CHECK_EQ(AiHouseSelectionFor(2, 3) == AiHouseSelection::One, true);
-	CHECK_EQ(AiHouseSelectionFor(3, 3) == AiHouseSelection::None, true);
-	CHECK_EQ(AiHouseSelectionFor(0, 0) == AiHouseSelection::None, true);
+	// A house is alive while it exists and is not defeated.
+	CHECK_EQ(AiHouseIsAlive({ .present = true }), true);
+	CHECK_EQ(AiHouseIsAlive({ .present = true, .defeated = true }), false);
 
-	// All houses needs one match and stops at it; one house needs its own; an
-	// index past the end keeps every trigger and asks about no house.
-	const bool onlySecond = true;
+	// The AI panel lists a house that exists, is not defeated and has no human
+	// player.
+	CHECK_EQ(AiHouseIsListed({}), false);
+	CHECK_EQ(AiHouseIsListed({ .present = true }), true);
+	CHECK_EQ(AiHouseIsListed({ .present = true, .defeated = true }), false);
+	CHECK_EQ(AiHouseIsListed({ .present = true, .humanControlled = true }), false);
+
+	// The cheap gate rejects a missing house, the house itself and a defeated
+	// house before any engine call.
+	CHECK_EQ(AiHouseWorthChecking({}), false);
+	CHECK_EQ(AiHouseWorthChecking({ .present = true }), true);
+	CHECK_EQ(AiHouseWorthChecking({ .present = true, .defeated = true }), false);
+	CHECK_EQ(AiHouseWorthChecking({ .present = true, .sameHouse = true }), false);
+
+	// An enemy candidate is another house that is alive, not an observer, not
+	// passive and not an ally.
+	const AiHouseFacts enemy{ .present = true };
+	CHECK_EQ(AiHouseIsEnemyCandidate(enemy), true);
+	CHECK_EQ(AiHouseIsEnemyCandidate({ .present = true, .observer = true }), false);
+	CHECK_EQ(AiHouseIsEnemyCandidate({ .present = true, .multiplayPassive = true }), false);
+	CHECK_EQ(AiHouseIsEnemyCandidate({ .present = true, .allied = true }), false);
+
+	// A neutral house is a passive house that is still alive.
+	CHECK_EQ(AiHouseIsCivilian({ .present = true, .multiplayPassive = true }), true);
+	CHECK_EQ(AiHouseIsCivilian({ .present = true, .defeated = true, .multiplayPassive = true }), false);
+	CHECK_EQ(AiHouseIsCivilian({ .present = true }), false);
+
+	// The cache of the list is valid for the same house and the same number of
+	// houses. A house that leaves the game shrinks the list, so the same index
+	// no longer means the same house and the cache must be rebuilt.
+	CHECK_EQ(AiTriggerCacheIsValid(1, 4, 1, 4), true);
+	CHECK_EQ(AiTriggerCacheIsValid(1, 4, 2, 4), false);
+	CHECK_EQ(AiTriggerCacheIsValid(1, 4, 1, 3), false);
+	// The empty state fits no selection, so the first call rebuilds.
+	CHECK_EQ(AiTriggerCacheIsValid(AiTriggerCacheEmpty, -1, 0, 3), false);
+
+	// Pages of the list: an empty list still has one page, and a page number is
+	// held inside the range.
+	CHECK_EQ(AiPageCount(0, 30), 1);
+	CHECK_EQ(AiPageCount(1, 30), 1);
+	CHECK_EQ(AiPageCount(30, 30), 1);
+	CHECK_EQ(AiPageCount(31, 30), 2);
+	CHECK_EQ(AiPageCount(60, 30), 2);
+	CHECK_EQ(AiPageCount(10, 0), 1);
+
+	CHECK_EQ(AiLastPage(0, 30), 0);
+	CHECK_EQ(AiLastPage(31, 30), 1);
+
+	CHECK_EQ(AiClampPage(5, 10, 30), 0);
+	// A panel row counts inside its page; the list counts from the top. A click
+	// on the first row of page 2 must reach trigger 30, not trigger 0.
+	CHECK_EQ(PanelRowIndex(0, 30, 0, 70), 0);
+	CHECK_EQ(PanelRowIndex(1, 30, 0, 70), 30);
+	CHECK_EQ(PanelRowIndex(2, 30, 5, 70), 65);
+
+	// No row under the mouse, and a row past the end of the list, both give -1.
+	CHECK_EQ(PanelRowIndex(1, 30, -1, 70), -1);
+	CHECK_EQ(PanelRowIndex(2, 30, 20, 70), -1);
+
+	// Page Down follows one rule on the button and on the hotkey: the page
+	// moves on, and the last page goes back to the first.
+	CHECK_EQ(AiPageAfterPageDown(0, 70, 30), 1);
+	CHECK_EQ(AiPageAfterPageDown(2, 70, 30), 0);
+	CHECK_EQ(AiPageAfterPageDown(0, 10, 30), 0); // one page only: it stays on it
+
+	// The house button starts every picked house at the first page, even when
+	// the new list still has the page the old one was on.
+	CHECK_EQ(AiPageAfterHouseChange(AiHouseChange::Picked, 2, 70, 30), 0);
+	CHECK_EQ(AiPageAfterHouseChange(AiHouseChange::Picked, 2, 0, 30), 0);
+
+	// A house that leaves the game keeps the page, held inside the new list,
+	// even though no frame has drawn it yet.
+	CHECK_EQ(AiPageAfterHouseChange(AiHouseChange::LeftGame, 2, 10, 30), 0);
+	CHECK_EQ(AiPageAfterHouseChange(AiHouseChange::LeftGame, 2, 70, 30), 2);
+	CHECK_EQ(AiClampPage(1, 61, 30), 1);
+	CHECK_EQ(AiClampPage(-1, 61, 30), 0);
+
+	// The house button walks the list and then starts again at all houses.
+	CHECK_EQ(AiNextHouse(-1, 3), 0);
+	CHECK_EQ(AiNextHouse(0, 3), 1);
+	CHECK_EQ(AiNextHouse(2, 3), -1);
+	CHECK_EQ(AiNextHouse(0, 0), -1);
+
+	// Page Up follows one rule on the button and on the hotkey: the page before,
+	// and the first page goes to the last one.
+	CHECK_EQ(AiPageAfterPageUp(2, 70, 30), 1);
+	CHECK_EQ(AiPageAfterPageUp(0, 70, 30), 2);
+	CHECK_EQ(AiPageAfterPageUp(0, 10, 30), 0); // one page only: it stays on it
+
+	// A click on the status column toggles the trigger; the rest shows its text.
+	CHECK_EQ(AiClickOnStatusColumn(105, 100, 15), true);
+	CHECK_EQ(AiClickOnStatusColumn(115, 100, 15), false);
+
+	// Weight steps: one, ten with Ctrl, a tenth with Shift, held in range.
+	CHECK_EQ(AiWeightAfterStep(5.0, true, false, false, 0.0, 10.0), 6.0);
+	CHECK_EQ(AiWeightAfterStep(5.0, false, false, false, 0.0, 10.0), 4.0);
+	CHECK_EQ(AiWeightAfterStep(5.0, true, true, false, 0.0, 100.0), 15.0);
+	// Shift moves by a tenth: a small step down reaches the floor, a small step
+	// up over the top is held. Integer results keep the check exact.
+	CHECK_EQ(AiWeightAfterStep(0.05, false, false, true, 0.0, 10.0), 0.0);
+	CHECK_EQ(AiWeightAfterStep(9.95, true, false, true, 0.0, 10.0), 10.0);
+	CHECK_EQ(AiWeightAfterStep(9.5, true, false, false, 0.0, 10.0), 10.0);
+	CHECK_EQ(AiWeightAfterStep(0.5, false, false, false, 0.0, 10.0), 0.0);
+
+	// Side index 0 means all sides and has no entry in the list.
+	CHECK_EQ(AiSideArrayIndex(0, 3), -1);
+	CHECK_EQ(AiSideArrayIndex(-2, 3), -1);
+	CHECK_EQ(AiSideArrayIndex(1, 3), 0);
+	CHECK_EQ(AiSideArrayIndex(3, 3), 2);
+	CHECK_EQ(AiSideArrayIndex(4, 3), -1);
+
+	// Index -1 means every house: one match is enough and the walk stops there.
+	// One index needs that house. An index past the end keeps no trigger and
+	// asks about no house.
 	int asked = 0;
-	auto matchesSecond = [&](int house) { ++asked; return house == 1 && onlySecond; };
+	auto matchesSecond = [&](int house) { ++asked; return house == 1; };
+	auto matchesNone = [&](int) { ++asked; return false; };
 
-	CHECK_EQ(AiTriggerBelongsToHouseList(AiHouseSelection::All, -1, 3, matchesSecond), true);
+	CHECK_EQ(AiTriggerBelongsToHouseList(-1, 3, matchesSecond), true);
 	CHECK_EQ(asked, 2);
 
 	asked = 0;
-	auto matchesNone = [&](int) { ++asked; return false; };
-	CHECK_EQ(AiTriggerBelongsToHouseList(AiHouseSelection::All, -1, 3, matchesNone), false);
+	CHECK_EQ(AiTriggerBelongsToHouseList(-1, 3, matchesNone), false);
 	CHECK_EQ(asked, 3);
-	CHECK_EQ(AiTriggerBelongsToHouseList(AiHouseSelection::All, -1, 0, matchesNone), false);
+	CHECK_EQ(AiTriggerBelongsToHouseList(-1, 0, matchesNone), false);
 
-	CHECK_EQ(AiTriggerBelongsToHouseList(AiHouseSelection::One, 1, 3, matchesSecond), true);
-	CHECK_EQ(AiTriggerBelongsToHouseList(AiHouseSelection::One, 0, 3, matchesSecond), false);
+	CHECK_EQ(AiTriggerBelongsToHouseList(1, 3, matchesSecond), true);
+	CHECK_EQ(AiTriggerBelongsToHouseList(0, 3, matchesSecond), false);
 
 	asked = 0;
-	CHECK_EQ(AiTriggerBelongsToHouseList(AiHouseSelection::None, 5, 3, matchesNone), true);
+	CHECK_EQ(AiTriggerBelongsToHouseList(5, 3, matchesNone), false);
 	CHECK_EQ(asked, 0);
 
 	// Any AI matches every house. Single follows the house type match.

@@ -9,6 +9,19 @@
 
 #include <algorithm>
 
+/// Index in the whole list of the row under the mouse, or -1 when there is none.
+/// Both panels keep the row of the page, because the click rectangles are page
+/// relative; their lists are not. The row of -1 is rejected before the page is
+/// added: on page 2 it would become 29 and pass as a real index.
+inline int PanelRowIndex(int page, int pageSize, int row, int itemCount)
+{
+	if (row < 0)
+		return -1;
+
+	const int index = page * pageSize + row;
+	return index < itemCount ? index : -1;
+}
+
 /// Rows of one page of the Trigger Debug list.
 struct TriggerPage
 {
