@@ -2,6 +2,7 @@
 #include "TriggerSearch.h"
 #include "TriggerListSort.h"
 #include "TriggerPaging.h"
+#include "TriggerRowText.h"
 #include <WWMouseClass.h>
 
 int TriggerDebugStartX = 10;
@@ -419,9 +420,10 @@ void DrawTriggerDebug()
 	std::wstring wtext;
 
 	for (int i = page.first; i < page.end; i++) {
-		text.clear();
 		bool enabled = false;
 		auto& obj = SortedAllTriggers[i];
+		TriggerRow row;
+
 		if (auto trigger = obj.pTrigger)
 		{
 			// Read only: drawing must not add an entry to the map. An untracked
@@ -429,69 +431,33 @@ void DrawTriggerDebug()
 			const TriggerClassExt noExt;
 			const auto* pExt = TriggerStore.Find(trigger);
 			const auto& ext = pExt ? *pExt : noExt;
+
+			row.id = trigger->Type->get_ID();
+			row.name = trigger->Type->Name;
+			row.enabled = trigger->Enabled;
+			row.framesLeft = trigger->Enabled ? trigger->Timer.GetTimeLeft() : trigger->Timer.TimeLeft;
+			row.resetTimer = ext.ResetTimer;
+			row.lastExecutedFrame = ext.LastExecutedFrame;
+			row.executedCount = ext.ExecutedCount;
+			row.pOccuredEvents = &ext.OccuredEvents;
+
+			for (auto pEvent = trigger->Type->FirstEvent; pEvent && row.conditionCount < row.conditionKinds.size(); pEvent = pEvent->NextEvent)
+				row.conditionKinds[row.conditionCount++] = (int)pEvent->EventKind;
+
 			enabled = trigger->Enabled;
-			AppendFormat(text, "%s (%s)", trigger->Type->get_ID(), trigger->Type->Name);
-			if (bTriggerDebugDetailed)
-			{
-				int timeLeft = trigger->Enabled ? trigger->Timer.GetTimeLeft() : trigger->Timer.TimeLeft;
-				if (timeLeft > 0)
-				{
-					AppendFormat(text, ", Frame Left(s): %d(%ds)", timeLeft, FRAMES_TO_SECONDS(timeLeft));
-					if (ext.ResetTimer > -1)
-						text += " (Modified)";
-				}
-				int lastExecutedFrame = ext.LastExecutedFrame;
-				if (lastExecutedFrame > -1)
-				{
-					AppendFormat(text, ", Last Executed Frame(s): %d(%ds)", lastExecutedFrame, FRAMES_TO_SECONDS(lastExecutedFrame));
-				}
-				int executedCount = ext.ExecutedCount;
-				if (executedCount > 0)
-				{
-					AppendFormat(text, ", Execute Count: %d", executedCount);
-				}
-				if (trigger->Enabled && !ext.OccuredEvents.empty())
-				{
-					// The event mask is 32 bits wide, so a trigger has at most 32
-					// conditions. They are shown last first, so collect them first.
-					std::array<int, 32> kinds{};
-					size_t kindCount = 0;
-
-					for (auto pEvent = trigger->Type->FirstEvent; pEvent && kindCount < kinds.size(); pEvent = pEvent->NextEvent)
-						kinds[kindCount++] = (int)pEvent->EventKind;
-
-					// Never read past the tracked state.
-					kindCount = std::min(kindCount, ext.OccuredEvents.size());
-
-					text += ", Conditions:";
-					for (size_t j = kindCount; j > 0; --j)
-						AppendFormat(text, " %d[%s]", kinds[j - 1], ext.OccuredEvents[j - 1] ? "@" : "  ");
-				}
-			}
 		}
 		else
 		{
 			const auto& ext = obj.destroyed;
-			AppendFormat(text, "<Expired> %s (%s)", ext.Type->get_ID(), ext.Type->Name);
-			if (bTriggerDebugDetailed)
-			{
-				int lastExecutedFrame = ext.LastExecutedFrame;
-				if (lastExecutedFrame > -1)
-				{
-					AppendFormat(text, ", Last Executed Frame(s): %d(%ds)", lastExecutedFrame, FRAMES_TO_SECONDS(lastExecutedFrame));
-				}
-				int executedCount = ext.ExecutedCount;
-				if (executedCount > 0)
-				{
-					AppendFormat(text, ", Execute Count: %d", executedCount);
-				}
-				int destroyedFrame = ext.DestroyedFrame;
-				if (destroyedFrame > 0)
-				{
-					AppendFormat(text, ", Expired Frame(s): %d(%ds)", destroyedFrame, FRAMES_TO_SECONDS(destroyedFrame));
-				}
-			}
+			row.expired = true;
+			row.id = ext.Type->get_ID();
+			row.name = ext.Type->Name;
+			row.lastExecutedFrame = ext.LastExecutedFrame;
+			row.executedCount = ext.ExecutedCount;
+			row.destroyedFrame = ext.DestroyedFrame;
 		}
+
+		BuildTriggerRowText(row, bTriggerDebugDetailed, text);
 
 		ToWide(text.c_str(), wtext);
 		int textColor;
@@ -832,18 +798,30 @@ DEFINE_HOOK(0x7265D1, TriggerClass_FireActions, 5)
 DEFINE_HOOK(0x7264C0, TriggerClass_RegisterEvent_Clear, 7)
 {
 	GET(TriggerClass*, pThis, ECX);
+	if (!pThis)
+		return 0;
+
 	auto& events = TriggerStore.Get(pThis).OccuredEvents;
 	events.clear();
 
+	// A trigger without a type has no events to track.
+	if (!pThis->Type)
+		return 0;
+
+	// The chain has no length limit of its own, but the engine tracks events in
+	// a 32-bit mask and the panel shows at most 32 conditions.
 	int count = 0;
 	GetEventCount(pThis->Type->FirstEvent, count);
-	events.resize(count);
+	events.resize(TriggerConditionCount((std::size_t)count));
 	return 0;
 }
 
 DEFINE_HOOK(0x726564, TriggerClass_RegisterEvent_Record, 6)
 {
 	GET(TriggerClass*, pThis, ESI);
+	if (!pThis)
+		return 0;
+
 	const unsigned int eventBit = (unsigned int)R->EBP();
 	if (eventBit == 0)
 		return 0;
