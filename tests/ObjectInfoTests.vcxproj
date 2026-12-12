@@ -20,6 +20,7 @@
     <ClInclude Include="..\src\TextFormat.h" />
     <ClInclude Include="..\src\TriggerRuntimeStore.h" />
     <ClInclude Include="..\src\TriggerPaging.h" />
+    <ClInclude Include="..\src\TriggerRowText.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>15.0</VCProjectVersion>

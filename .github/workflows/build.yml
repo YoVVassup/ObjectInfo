@@ -106,3 +106,4 @@ jobs:
             throw "The probe failed without an AddressSanitizer report"
           }
           Write-Host "AddressSanitizer stopped the probe with exit code $code"
+          exit 0
