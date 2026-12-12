@@ -24,9 +24,9 @@ constexpr int FRAMES_PER_SECOND = 15;
 constexpr int TRIGGER_CONDITIONS_MAX = 32;
 
 /// Event state count for a trigger, bounded by the mask width.
-inline std::size_t TriggerConditionCount(std::size_t chainLength)
+inline int TriggerConditionCount(int chainLength)
 {
-	return std::min(chainLength, (std::size_t)TRIGGER_CONDITIONS_MAX);
+	return std::min(chainLength, TRIGGER_CONDITIONS_MAX);
 }
 
 /// Converts a frame count to whole seconds, as the panel shows it.

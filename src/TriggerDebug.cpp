@@ -5,6 +5,8 @@
 #include "TriggerRowText.h"
 #include <WWMouseClass.h>
 
+#include <set>
+
 int TriggerDebugStartX = 10;
 int TriggerDebugStartY = 180;
 int HoveredTriggerIndex = -100;
@@ -24,6 +26,10 @@ RectangleStruct TriggerDebugSearch{ 0 };
 RectangleStruct TriggerDebugEnableModified{ 0 };
 
 TriggerRuntimeStore<TriggerClass*, TriggerClassExt> TriggerStore(DESTROYED_TRIGGERS_MAX);
+
+// Trigger types that already wrote the long chain warning. Keyed by type, so a
+// second TriggerClass of the same type stays quiet.
+static std::set<TriggerTypeClass*> WarnedConditionOverflow;
 std::vector<TriggerListEntry> SortedAllTriggers;
 TriggerSort LastSortedType = Raw;
 bool bTriggerCacheDirty = true;
@@ -773,6 +779,7 @@ DEFINE_HOOK(0x6851F0, Logic_Init, 5)
 	CurrentPage = 0;
 	PageTriggerCount = RECT_COUNT;
 	TriggerStore.Clear();
+	WarnedConditionOverflow.clear();
 	SortedAllTriggers.clear();
 	bTriggerCacheDirty = true;
 	LastSortedType = Raw;
@@ -809,10 +816,15 @@ DEFINE_HOOK(0x7264C0, TriggerClass_RegisterEvent_Clear, 7)
 		return 0;
 
 	// The chain has no length limit of its own, but the engine tracks events in
-	// a 32-bit mask and the panel shows at most 32 conditions.
+	// a 32-bit mask and the panel shows at most 32 conditions. Say so in the log
+	// when the chain is longer, so the dropped conditions leave a trace.
 	int count = 0;
 	GetEventCount(pThis->Type->FirstEvent, count);
-	events.resize(TriggerConditionCount((std::size_t)count));
+	const int tracked = TriggerConditionCount(count);
+	if (tracked != count && WarnedConditionOverflow.insert(pThis->Type).second)
+		Log("[Trigger Debug] Warning: trigger %s (%s) has %d conditions, only the first %d are tracked\n",
+			pThis->Type->get_ID(), pThis->Type->Name, count, tracked);
+	events.resize(tracked);
 	return 0;
 }
 
@@ -841,13 +853,9 @@ DEFINE_HOOK(0x726720, TriggerClass_Destroy, 7)
 
 	// The engine frees the TriggerClass right after this hook. Move the runtime
 	// data out, then drop the entry so no key points to freed memory. A trigger
-	// can be destroyed without ever being tracked; Take handles that case.
-	TriggerClassExt data;
-	TriggerStore.Take(pThis, data);
-
-	data.DestroyedFrame = Unsorted::CurrentFrame;
-	data.Type = pThis->Type;
-	TriggerStore.PushDestroyed(std::move(data));
+	// can be destroyed without ever being tracked, and the pointer itself can be
+	// null; the helper handles both cases.
+	TransferDestroyedTrigger(TriggerStore, pThis, Unsorted::CurrentFrame);
 
 	bTriggerCacheDirty = true;
 	return 0;

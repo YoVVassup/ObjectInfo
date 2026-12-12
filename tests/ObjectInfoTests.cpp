@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <stdlib.h>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -316,10 +317,10 @@ static void TestTriggerRowText()
 	CHECK_EQ(text, std::string("AAAA (Bravo)"));
 
 	// The event state is bounded by the 32-bit mask, whatever the chain length.
-	CHECK_EQ(TriggerConditionCount(0), (size_t)0);
-	CHECK_EQ(TriggerConditionCount(5), (size_t)5);
-	CHECK_EQ(TriggerConditionCount(32), (size_t)32);
-	CHECK_EQ(TriggerConditionCount(40), (size_t)32);
+	CHECK_EQ(TriggerConditionCount(0), 0);
+	CHECK_EQ(TriggerConditionCount(5), 5);
+	CHECK_EQ(TriggerConditionCount(32), 32);
+	CHECK_EQ(TriggerConditionCount(40), 32);
 
 	// A row shows at most 32 conditions, even with more tracked state.
 	TriggerRow many;
@@ -331,6 +332,29 @@ static void TestTriggerRowText()
 	many.conditionCount = TRIGGER_CONDITIONS_MAX;
 	BuildTriggerRowText(many, true, text);
 	CHECK_EQ((int)std::count(text.begin(), text.end(), '['), TRIGGER_CONDITIONS_MAX);
+
+	// Exactly 32 conditions fit: the state is not cut and no mark is lost.
+	TriggerRow full;
+	full.id = "EEEE";
+	full.name = "Foxtrot";
+	full.enabled = true;
+	for (int k = 0; k < TRIGGER_CONDITIONS_MAX; ++k)
+		full.conditionKinds[k] = k;
+	full.conditionCount = TRIGGER_CONDITIONS_MAX;
+
+	// Every even kind happened, so half of the marks carry the @ sign.
+	std::vector<bool> fullFlags(TRIGGER_CONDITIONS_MAX, false);
+	for (int k = 0; k < TRIGGER_CONDITIONS_MAX; k += 2)
+		fullFlags[k] = true;
+	full.pOccuredEvents = &fullFlags;
+
+	BuildTriggerRowText(full, true, text);
+	CHECK_EQ((int)std::count(text.begin(), text.end(), '['), TRIGGER_CONDITIONS_MAX);
+	CHECK_EQ((int)std::count(text.begin(), text.end(), '@'), TRIGGER_CONDITIONS_MAX / 2);
+	CHECK_EQ(text.rfind("EEEE (Foxtrot)", 0), (size_t)0);
+	// The last condition prints first; the first one closes the list.
+	CHECK_EQ(text.find(", Conditions: 31[  ] 30[@]") != std::string::npos, true);
+	CHECK_EQ(text.compare(text.size() - 5, 5, " 0[@]"), 0);
 }
 
 // --- Trigger runtime store ------------------------------------------------
@@ -385,6 +409,47 @@ static void TestTriggerRuntimeStore()
 	CHECK_EQ(roundTrip.Destroyed().size(), (size_t)0);
 }
 
+static void TestTransferDestroyedTrigger()
+{
+	// The engine types are not needed: the helper is a template, and the fake
+	// trigger has the members it reads.
+	struct FakeType { int kind; };
+	struct FakeTrigger { FakeType* Type; };
+	struct FakeData
+	{
+		int DestroyedFrame = -1;
+		FakeType* Type = nullptr;
+		int ExecutedCount = 0;
+	};
+
+	TriggerRuntimeStore<FakeTrigger*, FakeData> store(8);
+	FakeType type{ 7 };
+	FakeTrigger trigger{ &type };
+
+	// A null trigger is the case that crashed the hook. It must change nothing:
+	// no entry is created and nothing is added to the destroyed list.
+	TransferDestroyedTrigger(store, (FakeTrigger*)nullptr, 500);
+	CHECK_EQ(store.Count(), (size_t)0);
+	CHECK_EQ(store.Destroyed().size(), (size_t)0);
+
+	// A tracked trigger moves its data, gets the frame and its type, and leaves
+	// no live entry behind.
+	store.Get(&trigger).ExecutedCount = 3;
+	TransferDestroyedTrigger(store, &trigger, 500);
+	CHECK_EQ(store.Count(), (size_t)0);
+	CHECK_EQ(store.Destroyed().size(), (size_t)1);
+	CHECK_EQ(store.Destroyed()[0].ExecutedCount, 3);
+	CHECK_EQ(store.Destroyed()[0].DestroyedFrame, 500);
+	CHECK_EQ(store.Destroyed()[0].Type, &type);
+
+	// An untracked trigger is fine too: the data starts from the defaults.
+	FakeTrigger untracked{ &type };
+	TransferDestroyedTrigger(store, &untracked, 900);
+	CHECK_EQ(store.Destroyed().size(), (size_t)2);
+	CHECK_EQ(store.Destroyed()[1].ExecutedCount, 0);
+	CHECK_EQ(store.Destroyed()[1].DestroyedFrame, 900);
+}
+
 // --- Trigger list text ordering -------------------------------------------
 
 static void TestTriggerTextSort()
@@ -431,21 +496,23 @@ static int RunAsanProbe()
 	int* pBuffer = new int[4];
 	volatile int* pWrite = pBuffer;
 
-	for (int i = 0; i <= 4; ++i)
-		pWrite[i] = 7;
+	// One write one element past the end. AddressSanitizer reports it as a
+	// heap-buffer-overflow and stops the process here.
+	pWrite[4] = 7;
 
-	const int last = pWrite[4];
 	delete[] pBuffer;
-	return last == 7 ? 0 : 1;
+	return 0;
 }
 #endif
 
 // --- Entry point ----------------------------------------------------------
 
-int main(int argc, char** argv)
+int main()
 {
 #ifdef __SANITIZE_ADDRESS__
-	if (argc > 1 && std::strcmp(argv[1], "--asan-probe") == 0)
+	// The parameters are read from the CRT globals, so the plain build has no
+	// unused parameters to warn about.
+	if (__argc > 1 && std::strcmp(__argv[1], "--asan-probe") == 0)
 		return RunAsanProbe();
 #endif
 
@@ -457,6 +524,7 @@ int main(int argc, char** argv)
 	TestTriggerPage();
 	TestTriggerRowText();
 	TestTriggerRuntimeStore();
+	TestTransferDestroyedTrigger();
 	TestTriggerTextSort();
 
 	std::printf("%d checks, %d failures\n", gChecks, gFailures);

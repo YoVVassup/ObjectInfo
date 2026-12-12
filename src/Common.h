@@ -77,9 +77,6 @@ inline void DrawTextOutline(const wchar_t* text, int x, int y, int color)
 // Game Logic Constants
 // ============================================================================
 
-// RA2 runs at 15 frames per second; converts frame count to seconds
-#define FRAMES_TO_SECONDS(frames) ((frames) / 15)
-
 // Factory GetProgress() returns values up to this maximum
 #define FACTORY_PROGRESS_MAX 54
 
