@@ -278,18 +278,38 @@ inline RectangleStruct GetTextDimensionsCompat(const wchar_t* text)
 	return Drawing::GetTextDimensions(text, { 0, 0 }, 0);
 }
 
+/// Measures one overlay text line. The height is fixed to one line.
+inline RectangleStruct MeasureOverlayText(const wchar_t* text)
+{
+	RectangleStruct rect = GetTextDimensionsCompat(text);
+	rect.Height = TEXT_LINE_HEIGHT;
+	return rect;
+}
+
+/// Draws one text line at x and moves y by one line height: down normally,
+/// up when bottomUp is set. Returns the rectangle the text occupies.
+inline RectangleStruct DrawOverlayLine(const wchar_t* text, int x, int& y, int color, bool bottomUp = false)
+{
+	RectangleStruct rect = MeasureOverlayText(text);
+	rect.X = x;
+	rect.Y = y;
+
+	DrawTextOutline(text, rect.X, rect.Y, color);
+	y += bottomUp ? -rect.Height : rect.Height;
+	return rect;
+}
+
 /// Draws a text button with outline and returns the right edge X coordinate.
 /// Stores the clickable rectangle in outRect for mouse hit-testing.
 inline int DrawTextButton(const wchar_t* text, int x, int y, int color, RectangleStruct& outRect)
 {
-	auto wanted = GetTextDimensionsCompat(text);
-	wanted.Height = TEXT_LINE_HEIGHT;
-
-	RectangleStruct rect = { x, y, wanted.Width, wanted.Height };
+	RectangleStruct rect = MeasureOverlayText(text);
+	rect.X = x;
+	rect.Y = y;
 	outRect = rect;
 
 	DrawTextOutline(text, rect.X, rect.Y, color);
-	return rect.X + wanted.Width;
+	return rect.X + rect.Width;
 }
 
 /// Converts a narrow string (ANSI codepage) to a wide string.
@@ -309,26 +329,33 @@ inline void LogGame(const char* pFormat, ...)
 	JMP_STD(0x4068E0);
 }
 
-/// Formats and writes a message to the game log using a local buffer.
-inline void Log(const char* pFormat, ...)
+/// Formats a message into a string. Shared by Format and Log.
+inline std::string FormatV(const char* pFormat, va_list args)
 {
-	char buf[0x1000] = { 0 };
-	va_list args;
-	va_start(args, pFormat);
+	char buf[0x1000];
+	buf[0] = '\0';
 	vsnprintf(buf, sizeof(buf), pFormat, args);
-	va_end(args);
-	LogGame(buf);
+	return buf;
 }
 
-/// Returns a formatted string. Uses a local buffer to avoid global state.
+/// Returns a formatted string.
 inline std::string Format(const char* pFormat, ...)
 {
-	char buf[0x1000] = { 0 };
 	va_list args;
 	va_start(args, pFormat);
-	vsnprintf(buf, sizeof(buf), pFormat, args);
+	std::string text = FormatV(pFormat, args);
 	va_end(args);
-	return std::string(buf);
+	return text;
+}
+
+/// Formats and writes a message to the game log.
+inline void Log(const char* pFormat, ...)
+{
+	va_list args;
+	va_start(args, pFormat);
+	std::string text = FormatV(pFormat, args);
+	va_end(args);
+	LogGame("%s", text.c_str());
 }
 
 /// Displays a formatted message in the in-game message list.

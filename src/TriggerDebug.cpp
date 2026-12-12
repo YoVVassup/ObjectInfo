@@ -346,14 +346,7 @@ void DrawTriggerDebug()
 	// Draws one trigger row and stores its click rectangle. The page size below
 	// already guarantees that every row of the page fits on the screen.
 	auto DrawText = [](const wchar_t* string, int offsetX, int& offsetY, int color, int index) {
-		auto wanted = GetTextDimensionsCompat(string);
-		wanted.Height = TEXT_LINE_HEIGHT;
-
-		RectangleStruct rect = { offsetX, offsetY, wanted.Width, wanted.Height };
-		TriggerDebugRect[index] = rect;
-
-		DrawTextOutline(string, rect.X, rect.Y, color);
-		offsetY += wanted.Height;
+		TriggerDebugRect[index] = DrawOverlayLine(string, offsetX, offsetY, color);
 	};
 
 	SortTriggerArray(Sort);

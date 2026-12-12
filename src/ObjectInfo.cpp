@@ -186,26 +186,15 @@ DEFINE_HOOK(0x4F4583, GScreenClass_DrawOnTop_TheDarkSideOfTheMoon, 6)
 
 				std::string displayBuffer;
 
-				auto DrawText = [&opposite, &draw, surfH, surfW](const wchar_t* string, int& offsetX, int& offsetY, int color) {
-					if (draw)
-					{
-						auto wanted = GetTextDimensionsCompat(string);
-						wanted.Height = TEXT_LINE_HEIGHT;
+				auto DrawText = [&opposite, &draw, surfW](const wchar_t* string, int& offsetX, int& offsetY, int color) {
+					if (!draw)
+						return;
 
-						int exceedX = surfW - offsetX - wanted.Width;
-						if (exceedX >= 0)
-							exceedX = 0;
+					// Shift the line left when it would cross the right screen edge.
+					const int exceedX = surfW - offsetX - MeasureOverlayText(string).Width;
 
-						RectangleStruct rect = { offsetX + exceedX, offsetY, wanted.Width, wanted.Height };
-
-						DrawTextOutline(string, rect.X, rect.Y, color);
-
-						if (opposite)
-							offsetY -= wanted.Height;
-						else
-							offsetY += wanted.Height;
-					}
-					};
+					DrawOverlayLine(string, offsetX + (exceedX < 0 ? exceedX : 0), offsetY, color, opposite);
+				};
 				auto DrawToolTipText = [&opposite, &draw, surfH, surfW](const wchar_t* string, int& offsetX, int& offsetY, int color) {
 					if (draw)
 					{
