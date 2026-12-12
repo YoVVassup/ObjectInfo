@@ -16,6 +16,7 @@
   <ItemGroup>
     <ClInclude Include="..\src\DisplayList.h" />
     <ClInclude Include="..\src\TriggerSearch.h" />
+    <ClInclude Include="..\src\TriggerListSort.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>15.0</VCProjectVersion>

@@ -1,15 +1,20 @@
 // ============================================================================
 // ObjectInfoTests.cpp - Unit tests for the engine-free helper headers
 //
-// Covers ObjectInfoDisplay::CanDisplay, the INI preset parser, RGB8882RGB565
-// and the Trigger Debug search filter. Returns a non-zero exit code on failure.
+// Covers ObjectInfoDisplay::CanDisplay, the INI preset parser, RGB8882RGB565,
+// the Trigger Debug search filter and the list text ordering. Returns a
+// non-zero exit code on failure.
 // ============================================================================
 
 #include "DisplayList.h"
 #include "TriggerSearch.h"
+#include "TriggerListSort.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 static int gChecks = 0;
@@ -25,6 +30,7 @@ static std::string Describe(const std::wstring& value)
 	return text;
 }
 
+static std::string Describe(const std::string& value) { return value; }
 static std::string Describe(bool value) { return value ? "true" : "false"; }
 static std::string Describe(int value) { return std::to_string(value); }
 
@@ -170,6 +176,34 @@ static void TestSearchFilter()
 	CHECK_EQ(FilterBySearch(withEmpty, L"!zzz!", identity), (std::vector<std::string>{ "Beta (BBB)" }));
 }
 
+// --- Trigger list text ordering -------------------------------------------
+
+static void TestTriggerTextSort()
+{
+	// One array, so the addresses rise with the index. A pointer compare would
+	// keep the order bravo, alpha, charlie. The text order is different.
+	const char* keys[] = { "bravo", "alpha", "charlie" };
+	CHECK_EQ(std::less<const char*>()(keys[0], keys[1]), true);
+	CHECK_EQ(TriggerTextLess(keys[0], keys[1]), false);
+	CHECK_EQ(TriggerTextLess(keys[1], keys[0]), true);
+
+	// A prefix sorts before the longer text.
+	CHECK_EQ(TriggerTextLess("in", "inside"), true);
+
+	// Equal text in two buffers is neither before nor after.
+	char first[8] = "same";
+	char second[8] = "same";
+	CHECK_EQ(TriggerTextLess(first, second), false);
+	CHECK_EQ(TriggerTextLess(second, first), false);
+
+	// Sorting the same keys gives the alphabetical order, not the address order.
+	std::vector<std::string_view> sorted = { keys[0], keys[1], keys[2] };
+	std::sort(sorted.begin(), sorted.end(), TriggerTextLess);
+	CHECK_EQ(std::string(sorted[0]), std::string("alpha"));
+	CHECK_EQ(std::string(sorted[1]), std::string("bravo"));
+	CHECK_EQ(std::string(sorted[2]), std::string("charlie"));
+}
+
 // --- Entry point ----------------------------------------------------------
 
 int main()
@@ -178,6 +212,7 @@ int main()
 	TestPresetParsing();
 	TestRgb565();
 	TestSearchFilter();
+	TestTriggerTextSort();
 
 	std::printf("%d checks, %d failures\n", gChecks, gFailures);
 	return gFailures == 0 ? 0 : 1;

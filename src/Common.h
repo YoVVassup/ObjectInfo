@@ -14,11 +14,12 @@
 #include "Rules.h"
 #include "command.h"
 #include <map>
+#include <bit>
 #include <cmath>
 #include <string>
+#include <string_view>
 #include <cwchar>
 #include <algorithm>
-#include <variant>
 #include <vector>
 #include <utility>
 #include <cstdarg>
@@ -186,85 +187,55 @@ extern RectangleStruct AITriggerDebugPageDown;
 extern RectangleStruct AITriggerDebugHouseLeft;
 
 // --- Trigger sorting and extension storage ---
-extern std::vector<TriggerClass*> SortedTriggerArray;
 extern std::vector<TriggerClassExt> DestroyedTriggers;
-extern std::vector<TriggerClassExt> SortedDestroyedTriggers;
 extern std::map<TriggerClass*, TriggerClassExt> TriggerExtMap;
 
 // ============================================================================
-// ComparableTrigger - Unified wrapper for sorting active and destroyed triggers
+// TriggerListEntry - One row of the Trigger Debug list
 // ============================================================================
 
-/// Variant type that can hold either a live TriggerClass pointer or a
-/// destroyed TriggerClassExt, allowing both to be sorted together.
-using TriggerVariant = std::variant<TriggerClass**, TriggerClassExt*>;
+/// One row: a live trigger, or the saved data of a destroyed trigger.
+/// The pointer is the engine's own trigger pointer and never points into a
+/// vector element, so rebuilding the list cannot invalidate it.
+struct TriggerListEntry {
+	TriggerClass* pTrigger = nullptr;  // nullptr for a destroyed trigger
+	TriggerClassExt destroyed;        // valid only when pTrigger is nullptr
 
-/// Wrapper that provides uniform accessors over TriggerVariant.
-/// Used by the sort algorithms to compare triggers regardless of their state.
-struct ComparableTrigger {
-	TriggerVariant item;
+	/// True for a live trigger, false for a destroyed trigger's data.
+	bool IsActive() const { return pTrigger != nullptr; }
 
-	/// Returns the trigger's display name from its Type.
-	auto getName() const {
-		return std::visit([](auto* obj) {
-			if constexpr (std::is_same_v<std::decay_t<decltype(*obj)>, TriggerClass*>) {
-				return (*obj)->Type->Name;
-			}
-			else
-				return obj->Type->Name;
-			}, item);
+	/// Trigger type, which holds the name and the ID.
+	TriggerTypeClass* GetType() const { return IsActive() ? pTrigger->Type : destroyed.Type; }
+
+	/// Display name from the type.
+	std::string_view GetName() const { return GetType()->Name; }
+
+	/// String ID from the type.
+	std::string_view GetID() const { return GetType()->ID; }
+
+	/// Remaining time in frames. Destroyed triggers sort last.
+	int GetTimeLeft() const {
+		if (!IsActive())
+			return INT_MAX;
+
+		const int timeLeft = pTrigger->Enabled ? pTrigger->Timer.GetTimeLeft() : pTrigger->Timer.TimeLeft;
+		return timeLeft > 0 ? timeLeft : INT_MAX;
 	}
 
-	/// Returns the trigger's string ID from its Type.
-	auto getID() const {
-		return std::visit([](auto* obj) {
-			if constexpr (std::is_same_v<std::decay_t<decltype(*obj)>, TriggerClass*>) {
-				return (*obj)->Type->ID;
-			}
-			else
-				return obj->Type->ID;
-			}, item);
+	/// Frame when the trigger was last executed, or -1.
+	int GetLastExecuted() const {
+		if (!IsActive())
+			return destroyed.LastExecutedFrame;
+
+		auto it = TriggerExtMap.find(pTrigger);
+		return it != TriggerExtMap.end() ? it->second.LastExecutedFrame : -1;
 	}
 
-	/// Returns remaining time in frames. Returns INT_MAX for destroyed triggers.
-	auto getTimeLeft() const {
-		return std::visit([](auto* obj) {
-			if constexpr (std::is_same_v<std::decay_t<decltype(*obj)>, TriggerClass*>) {
-				int timeLeft = (*obj)->Enabled ? (*obj)->Timer.GetTimeLeft() : (*obj)->Timer.TimeLeft;
-				if (timeLeft <= 0)
-					timeLeft = INT_MAX;
-				return timeLeft;
-			}
-			else
-				return INT_MAX;
-			}, item);
-	}
-
-	/// Returns the frame number when the trigger was last executed, or -1.
-	auto getLastExecuted() const {
-		return std::visit([](auto* obj) {
-			if constexpr (std::is_same_v<std::decay_t<decltype(*obj)>, TriggerClass*>) {
-				auto it = TriggerExtMap.find(*obj);
-				return it != TriggerExtMap.end() ? it->second.LastExecutedFrame : -1;
-			}
-			else
-				return obj->LastExecutedFrame;
-			}, item);
-	}
-
-	/// Returns the frame when the trigger was destroyed, or -1 if still alive.
-	auto getDestroyed() const {
-		return std::visit([](auto* obj) {
-			if constexpr (std::is_same_v<std::decay_t<decltype(*obj)>, TriggerClass*>) {
-				return -1;
-			}
-			else
-				return obj->DestroyedFrame;
-			}, item);
-	}
+	/// Frame when the trigger was destroyed, or -1 if it is still alive.
+	int GetDestroyedFrame() const { return IsActive() ? -1 : destroyed.DestroyedFrame; }
 };
 
-extern std::vector<ComparableTrigger> SortedAllTriggers;
+extern std::vector<TriggerListEntry> SortedAllTriggers;
 extern TriggerSort LastSortedType;
 extern bool bTriggerCacheDirty;
 

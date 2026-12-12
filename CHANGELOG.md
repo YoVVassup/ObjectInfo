@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Trigger Debug page size stuck** — `PageTriggerCount` is now recomputed every frame from the screen height instead of shrinking once and staying small. `CurrentPage` is clamped when the list shrinks. `Logic_Init` resets the page size.
 - **Crash on buildings without an owner** — the `power` and `money` fields now check `Owner` before reading `PowerOutput`, `PowerDrain` and `Available_Money()`.
 - **Empty preset showed nothing** — an empty entry in `[ObjectInfoDisplayLists]` now shows all fields, as the README and the INI comments state.
+- **Sort by ID and by name compared addresses** — `Name` and `ID` are `char` arrays, so the old accessors returned `char*` and the sort compared memory addresses instead of text. Both keys now compare the strings, so the order is alphabetical.
+
+### Code Quality
+- **Trigger Debug list rebuilt on safe data** — `TriggerListEntry` (was `ComparableTrigger`) holds the engine's trigger pointer plus a copy of a destroyed trigger's data. It no longer stores a pointer to an element of a list, so a later `push_back` cannot leave it dangling. The two staging vectors `SortedTriggerArray` and `SortedDestroyedTriggers` are gone. One list is now built and filtered in one pass, which removes two full copies of the trigger data per rebuild.
 
 ## [0.0.4.0] - 2026-09-02
 

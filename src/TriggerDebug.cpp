@@ -1,5 +1,6 @@
 #include "Common.h"
 #include "TriggerSearch.h"
+#include "TriggerListSort.h"
 #include <WWMouseClass.h>
 
 int TriggerDebugStartX = 10;
@@ -20,12 +21,10 @@ RectangleStruct TriggerDebugSort{ 0 };
 RectangleStruct TriggerDebugSearch{ 0 };
 RectangleStruct TriggerDebugEnableModified{ 0 };
 
-std::vector<TriggerClass*> SortedTriggerArray;
 std::vector<TriggerClassExt> DestroyedTriggers;
-std::vector<TriggerClassExt> SortedDestroyedTriggers;
 
 std::map<TriggerClass*, TriggerClassExt> TriggerExtMap;
-std::vector<ComparableTrigger> SortedAllTriggers;
+std::vector<TriggerListEntry> SortedAllTriggers;
 TriggerSort LastSortedType = Raw;
 bool bTriggerCacheDirty = true;
 
@@ -40,20 +39,15 @@ static std::wstring GetTriggerSearchText(TriggerTypeClass* pType)
 
 void GetEventList(TEventClass* pEvent, std::vector<int>& List)
 {
-	if (pEvent)
-	{
-		List.push_back((int)pEvent->EventKind);
-		GetEventList(pEvent->NextEvent, List);
-	}
+	// A loop, not recursion: a malformed chain must not grow the stack.
+	for (auto pCurrent = pEvent; pCurrent; pCurrent = pCurrent->NextEvent)
+		List.push_back((int)pCurrent->EventKind);
 }
 
 void GetEventCount(TEventClass* pEvent, int& count)
 {
-	if (pEvent)
-	{
-		count++;
-		GetEventCount(pEvent->NextEvent, count);
-	}
+	for (auto pCurrent = pEvent; pCurrent; pCurrent = pCurrent->NextEvent)
+		++count;
 }
 
 void SortTriggerArray(TriggerSort sortType)
@@ -73,33 +67,17 @@ void SortTriggerArray(TriggerSort sortType)
 
 	if (needsSearchUpdate || bTriggerCacheDirty || SortedAllTriggers.empty())
 	{
-		SortedTriggerArray.clear();
-		SortedDestroyedTriggers.clear();
 		SortedAllTriggers.clear();
-		for (int i = 0; i < TriggerClass::Array.Count; i++) {
-			SortedTriggerArray.push_back(TriggerClass::Array.GetItem(i));
-		}
+
+		for (int i = 0; i < TriggerClass::Array.Count; i++)
+			SortedAllTriggers.push_back(TriggerListEntry{ TriggerClass::Array.GetItem(i) });
+
+		for (const auto& ext : DestroyedTriggers)
+			SortedAllTriggers.push_back(TriggerListEntry{ nullptr, ext });
 
 		if (!SearchPattern.empty())
-		{
-			SortedTriggerArray = FilterBySearch(SortedTriggerArray, SearchPattern,
-				[](TriggerClass* item) { return GetTriggerSearchText(item ? item->Type : nullptr); });
-			SortedDestroyedTriggers = FilterBySearch(DestroyedTriggers, SearchPattern,
-				[](const TriggerClassExt& item) { return GetTriggerSearchText(item.Type); });
-		}
-		else
-		{
-			SortedDestroyedTriggers = DestroyedTriggers;
-		}
-
-		for (auto& item : SortedTriggerArray)
-		{
-			SortedAllTriggers.push_back(ComparableTrigger{ &item });
-		}
-		for (auto& item : SortedDestroyedTriggers)
-		{
-			SortedAllTriggers.push_back(ComparableTrigger{ &item });
-		}
+			SortedAllTriggers = FilterBySearch(SortedAllTriggers, SearchPattern,
+				[](const TriggerListEntry& entry) { return GetTriggerSearchText(entry.GetType()); });
 
 		bTriggerCacheDirty = false;
 	}
@@ -112,32 +90,32 @@ void SortTriggerArray(TriggerSort sortType)
 		break;
 	case ByID:
 		std::sort(SortedAllTriggers.begin(), SortedAllTriggers.end(),
-			[](const ComparableTrigger& lhs, const ComparableTrigger& rhs) {
-			return lhs.getID() < rhs.getID();
+			[](const TriggerListEntry& lhs, const TriggerListEntry& rhs) {
+				return TriggerTextLess(lhs.GetID(), rhs.GetID());
 			});
 		break;
 	case ByName:
 		std::sort(SortedAllTriggers.begin(), SortedAllTriggers.end(),
-			[](const ComparableTrigger& lhs, const ComparableTrigger& rhs) {
-				return lhs.getName() < rhs.getName();
+			[](const TriggerListEntry& lhs, const TriggerListEntry& rhs) {
+				return TriggerTextLess(lhs.GetName(), rhs.GetName());
 			});
 		break;
 	case ByTimeLeft:
 		std::sort(SortedAllTriggers.begin(), SortedAllTriggers.end(),
-			[](const ComparableTrigger& lhs, const ComparableTrigger& rhs) {
-				return lhs.getTimeLeft() < rhs.getTimeLeft();
+			[](const TriggerListEntry& lhs, const TriggerListEntry& rhs) {
+				return lhs.GetTimeLeft() < rhs.GetTimeLeft();
 			});
 		break;
 	case ByLastExecuted:
 		std::sort(SortedAllTriggers.begin(), SortedAllTriggers.end(),
-			[](const ComparableTrigger& lhs, const ComparableTrigger& rhs) {
-				return lhs.getLastExecuted() > rhs.getLastExecuted();
+			[](const TriggerListEntry& lhs, const TriggerListEntry& rhs) {
+				return lhs.GetLastExecuted() > rhs.GetLastExecuted();
 			});
 		break;
 	case ByDestroyed:
 		std::sort(SortedAllTriggers.begin(), SortedAllTriggers.end(),
-			[](const ComparableTrigger& lhs, const ComparableTrigger& rhs) {
-				return lhs.getDestroyed() < rhs.getDestroyed();
+			[](const TriggerListEntry& lhs, const TriggerListEntry& rhs) {
+				return lhs.GetDestroyedFrame() < rhs.GetDestroyedFrame();
 			});
 		break;
 	default:
@@ -443,9 +421,8 @@ void DrawTriggerDebug()
 		std::string text;
 		bool enabled = false;
 		auto& obj = SortedAllTriggers[i];
-		if (std::holds_alternative<TriggerClass**>(obj.item))
+		if (auto trigger = obj.pTrigger)
 		{
-			auto trigger = *std::get<TriggerClass**>(obj.item);
 			auto& ext = TriggerExtMap[trigger];
 			if (trigger->Enabled)
 				enabled = true;
@@ -486,21 +463,21 @@ void DrawTriggerDebug()
 		}
 		else
 		{
-			auto& trigger = *std::get<TriggerClassExt*>(obj.item);
-			text = Format("<Expired> %s (%s)", trigger.Type->get_ID(), trigger.Type->Name);
+			const auto& ext = obj.destroyed;
+			text = Format("<Expired> %s (%s)", ext.Type->get_ID(), ext.Type->Name);
 			if (bTriggerDebugDetailed)
 			{
-				int lastExecutedFrame = trigger.LastExecutedFrame;
+				int lastExecutedFrame = ext.LastExecutedFrame;
 				if (lastExecutedFrame > -1)
 				{
 					text += Format(", Last Executed Frame(s): %d(%ds)", lastExecutedFrame, FRAMES_TO_SECONDS(lastExecutedFrame));
 				}
-				int executedCount = trigger.ExecutedCount;
+				int executedCount = ext.ExecutedCount;
 				if (executedCount > 0)
 				{
 					text += Format(", Execute Count: %d", executedCount);
 				}
-				int destroyedFrame = trigger.DestroyedFrame;
+				int destroyedFrame = ext.DestroyedFrame;
 				if (destroyedFrame > 0)
 				{
 					text += Format(", Expired Frame(s): %d(%ds)", destroyedFrame, FRAMES_TO_SECONDS(destroyedFrame));
@@ -510,7 +487,7 @@ void DrawTriggerDebug()
 
 		auto wtext = A2W(text.c_str());
 		int textColor;
-		if (!std::holds_alternative<TriggerClass**>(obj.item))
+		if (!obj.IsActive())
 		{
 			textColor = COLOR_TRIGGER_DESTROYED;
 		}
@@ -662,13 +639,13 @@ DEFINE_HOOK(0x6931A5, ScrollClass_WindowsProcedure_PressLeftMouseButton, 6)
 			if (HoveredTriggerIndex < (int)SortedAllTriggers.size())
 			{
 				auto& obj = SortedAllTriggers[HoveredTriggerIndex];
-				if (std::holds_alternative<TriggerClass**>(obj.item))
+				if (auto pTrigger = obj.pTrigger)
 				{
-					ProcessTriggers(*std::get<TriggerClass**>(obj.item));
+					ProcessTriggers(pTrigger);
 				}
 				else
 				{
-					auto& ext = *std::get<TriggerClassExt*>(obj.item);
+					const auto& ext = obj.destroyed;
 					if (ext.Type)
 					{
 						switch (Mode)
@@ -822,9 +799,7 @@ DEFINE_HOOK(0x6851F0, Logic_Init, 5)
 	CurrentPage = 0;
 	PageTriggerCount = RECT_COUNT;
 	TriggerExtMap.clear();
-	SortedTriggerArray.clear();
 	DestroyedTriggers.clear();
-	SortedDestroyedTriggers.clear();
 	SortedAllTriggers.clear();
 	bTriggerCacheDirty = true;
 	LastSortedType = Raw;
@@ -863,16 +838,16 @@ DEFINE_HOOK(0x7264C0, TriggerClass_RegisterEvent_Clear, 7)
 DEFINE_HOOK(0x726564, TriggerClass_RegisterEvent_Record, 6)
 {
 	GET(TriggerClass*, pThis, ESI);
-	int eventBit = R->EBP();
-	if (eventBit > 0)
-	{
-		int index = (int)log2(eventBit);
-		auto& events = TriggerExtMap[pThis].OccuredEvents;
-		if (index >= 0 && index < (int)events.size())
-		{
-			events[index] = true;
-		}
-	}
+	const unsigned int eventBit = (unsigned int)R->EBP();
+	if (eventBit == 0)
+		return 0;
+
+	// Lowest set bit: a mask with several bits set still maps to one condition.
+	const unsigned int index = std::countr_zero(eventBit);
+	auto& events = TriggerExtMap[pThis].OccuredEvents;
+	if (index < events.size())
+		events[index] = true;
+
 	return 0;
 }
 
