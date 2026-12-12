@@ -301,9 +301,6 @@ Triggers that pass are selected by weighted random. Weight = 5000 means "fire im
 | `0x726564` | Trigger condition recording |
 | `0x7265D1` | Trigger execution recording |
 | `0x726720` | Trigger destruction |
-| `0x49F5C0` | Copy protection — launcher check bypass (debug only) |
-| `0x49F620` | Copy protection — notify launcher bypass (debug only) |
-| `0x49F7A0` | Copy protection — protected data check bypass (debug only) |
 
 ## Known Conflicts
 
@@ -333,6 +330,11 @@ msbuild ObjectInfo.sln /p:Configuration=Debug /p:Platform=x86
 
 Output: `Release\ObjectInfo.dll` or `Debug\ObjectInfo.dll` + `objectinfo.ini`
 
+### Local debug hooks
+
+Some hooks are not suitable for a public repository. Put them in `src/LocalDebugHooks.cpp`.
+That file is ignored by git and compiled only in Debug, and only when it exists. A clean clone builds without it.
+
 The solution also builds `ObjectInfoTests.exe` — unit tests for the engine-free helpers. Run it directly, it needs no game files:
 
 ```bash
@@ -353,7 +355,6 @@ ObjectInfo/
 │   ├── TriggerSearch.h     # Trigger search filter (engine-free)
 │   ├── command.h           # MakeCommand template
 │   ├── GeneralUtils.h/cpp  # String helpers (LoadStringUnlessMissing)
-│   ├── CopyProtection.cpp  # Debug-only DRM bypass hooks
 │   ├── version.h           # Version constants
 │   └── ObjectInfo.rc       # Windows VERSIONINFO resource
 ├── tests/                  # Unit tests for the engine-free helpers

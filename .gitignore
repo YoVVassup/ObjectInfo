@@ -23,3 +23,6 @@ Debug
 *.exp
 *.lib
 IntDir
+
+# Local-only debug hooks (never published)
+/src/LocalDebugHooks.cpp

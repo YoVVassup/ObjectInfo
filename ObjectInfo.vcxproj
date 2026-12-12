@@ -11,7 +11,8 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="src\CopyProtection.cpp" />
+    <!-- Optional file, ignored by git. See the comment inside it. -->
+    <ClCompile Include="src\LocalDebugHooks.cpp" Condition="'$(Configuration)'=='Debug' And Exists('$(MSBuildProjectDirectory)\src\LocalDebugHooks.cpp')" />
     <ClCompile Include="src\GeneralUtils.cpp" />
     <ClCompile Include="src\AITriggerDebug.cpp" />
     <ClCompile Include="YRpp\StaticInits.cpp" />

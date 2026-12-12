@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Unit test project** — `tests/ObjectInfoTests.vcxproj` checks `CanDisplay`, the INI preset parser, the trigger search filter and `RGB8882RGB565`. The engine-free helpers moved to `src/DisplayList.h` and `src/TriggerSearch.h`. Built with the solution and run in CI.
 - **Log Trigger Execute command** — new hotkey command that toggles logging of every executed trigger (frame, ID and name) to `debug.log`. Ported from Handama's commit `9f9cdbe`.
 
+### Changed
+- **Copy-protection bypass removed from the repository** — `src/CopyProtection.cpp` is gone. Debug-only hooks now go into `src/LocalDebugHooks.cpp`, which is ignored by git and compiled only in Debug when the file exists. A clean clone builds without it.
+
 ### Bug Fixes
 - **Trigger data leak on destroy** — `TriggerClass_Destroy` now moves the runtime data out and then erases the `TriggerExtMap` entry. A leftover key pointed to freed memory and grew the map without limit. Expired triggers are capped at 1024 entries.
 - **Trigger Debug page size stuck** — `PageTriggerCount` is now recomputed every frame from the screen height instead of shrinking once and staying small. `CurrentPage` is clamped when the list shrinks. `Logic_Init` resets the page size.
