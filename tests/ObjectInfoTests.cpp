@@ -9,12 +9,14 @@
 #include "DisplayList.h"
 #include "TextFormat.h"
 #include "TriggerPaging.h"
+#include "TriggerRowText.h"
 #include "TriggerRuntimeStore.h"
 #include "TriggerSearch.h"
 #include "TriggerListSort.h"
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -257,6 +259,80 @@ static void TestTriggerPage()
 	CHECK_EQ(page.atEnd, true);
 }
 
+// --- Trigger debug row text -----------------------------------------------
+
+static void TestTriggerRowText()
+{
+	std::string text;
+
+	// A live row without the detailed mode shows only the ID and the name.
+	TriggerRow row;
+	row.id = "AAAA";
+	row.name = "Bravo";
+	BuildTriggerRowText(row, false, text);
+	CHECK_EQ(text, std::string("AAAA (Bravo)"));
+
+	// The detailed mode adds every field that has data, and lists the
+	// conditions last first.
+	const std::vector<bool> occured = { true, false, true };
+	row.enabled = true;
+	row.framesLeft = 180;
+	row.resetTimer = 240;
+	row.lastExecutedFrame = 30;
+	row.executedCount = 6;
+	row.pOccuredEvents = &occured;
+	row.conditionKinds[0] = 1;
+	row.conditionKinds[1] = 2;
+	row.conditionKinds[2] = 3;
+	row.conditionCount = 3;
+	BuildTriggerRowText(row, true, text);
+	CHECK_EQ(text, std::string("AAAA (Bravo), Frame Left(s): 180(12s) (Modified), Last Executed Frame(s): 30(2s), Execute Count: 6, Conditions: 3[@] 2[  ] 1[@]"));
+
+	// A disabled trigger shows no conditions.
+	row.enabled = false;
+	BuildTriggerRowText(row, true, text);
+	CHECK_EQ(text, std::string("AAAA (Bravo), Frame Left(s): 180(12s) (Modified), Last Executed Frame(s): 30(2s), Execute Count: 6"));
+
+	// A row with no tracked data shows only the base text in detailed mode.
+	TriggerRow untouched;
+	untouched.id = "CCCC";
+	untouched.name = "Delta";
+	BuildTriggerRowText(untouched, true, text);
+	CHECK_EQ(text, std::string("CCCC (Delta)"));
+
+	// An expired row shows its last run, the count and the expired frame.
+	TriggerRow expired;
+	expired.expired = true;
+	expired.id = "BBBB";
+	expired.name = "Charlie";
+	expired.lastExecutedFrame = 45;
+	expired.executedCount = 2;
+	expired.destroyedFrame = 60;
+	BuildTriggerRowText(expired, true, text);
+	CHECK_EQ(text, std::string("<Expired> BBBB (Charlie), Last Executed Frame(s): 45(3s), Execute Count: 2, Expired Frame(s): 60(4s)"));
+
+	// The builder replaces the previous text.
+	BuildTriggerRowText(row, false, text);
+	CHECK_EQ(text, std::string("AAAA (Bravo)"));
+
+	// The event state is bounded by the 32-bit mask, whatever the chain length.
+	CHECK_EQ(TriggerConditionCount(0), (size_t)0);
+	CHECK_EQ(TriggerConditionCount(5), (size_t)5);
+	CHECK_EQ(TriggerConditionCount(32), (size_t)32);
+	CHECK_EQ(TriggerConditionCount(40), (size_t)32);
+
+	// A row shows at most 32 conditions, even with more tracked state.
+	TriggerRow many;
+	many.id = "DDDD";
+	many.name = "Echo";
+	many.enabled = true;
+	const std::vector<bool> manyFlags(40, true);
+	many.pOccuredEvents = &manyFlags;
+	many.conditionCount = TRIGGER_CONDITIONS_MAX;
+	BuildTriggerRowText(many, true, text);
+	CHECK_EQ((int)std::count(text.begin(), text.end(), '['), TRIGGER_CONDITIONS_MAX);
+}
+
 // --- Trigger runtime store ------------------------------------------------
 
 static void TestTriggerRuntimeStore()
@@ -343,16 +419,43 @@ static void TestTriggerTextSort()
 	CHECK_EQ(std::string(sorted[2]), std::string("Charlie"));
 }
 
+// --- Sanitizer probe ------------------------------------------------------
+
+#ifdef __SANITIZE_ADDRESS__
+// Writes one element past a four element buffer on purpose. The AddressSanitizer
+// job runs this with --asan-probe and expects a report and a non-zero exit, so
+// the job proves the sanitizer stops a real error. The probe is compiled out of
+// every other build.
+static int RunAsanProbe()
+{
+	int* pBuffer = new int[4];
+	volatile int* pWrite = pBuffer;
+
+	for (int i = 0; i <= 4; ++i)
+		pWrite[i] = 7;
+
+	const int last = pWrite[4];
+	delete[] pBuffer;
+	return last == 7 ? 0 : 1;
+}
+#endif
+
 // --- Entry point ----------------------------------------------------------
 
-int main()
+int main(int argc, char** argv)
 {
+#ifdef __SANITIZE_ADDRESS__
+	if (argc > 1 && std::strcmp(argv[1], "--asan-probe") == 0)
+		return RunAsanProbe();
+#endif
+
 	TestCanDisplay();
 	TestPresetParsing();
 	TestRgb565();
 	TestSearchFilter();
 	TestAppendFormat();
 	TestTriggerPage();
+	TestTriggerRowText();
 	TestTriggerRuntimeStore();
 	TestTriggerTextSort();
 

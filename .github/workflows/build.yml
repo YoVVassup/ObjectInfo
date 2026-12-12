@@ -83,4 +83,26 @@ jobs:
           Write-Host "ASan runtime: $asan"
           Copy-Item -Path $asan -Destination .\Debug\
           & .\Debug\ObjectInfoTests.exe
-          exit $LASTEXITCODE
+          if ($LASTEXITCODE -ne 0)
+          {
+            throw "The tests failed with exit code $LASTEXITCODE"
+          }
+
+      # A passing run alone does not prove the sanitizer works. This run must
+      # fail and must print an AddressSanitizer report.
+      - name: Prove the sanitizer stops a real error
+        shell: pwsh
+        run: |
+          $log = "asan-probe.log"
+          & .\Debug\ObjectInfoTests.exe --asan-probe *> $log
+          $code = $LASTEXITCODE
+          Get-Content $log
+          if ($code -eq 0)
+          {
+            throw "The probe was expected to fail under AddressSanitizer"
+          }
+          if (-Not (Select-String -Path $log -Pattern "AddressSanitizer" -Quiet))
+          {
+            throw "The probe failed without an AddressSanitizer report"
+          }
+          Write-Host "AddressSanitizer stopped the probe with exit code $code"
