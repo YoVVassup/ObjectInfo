@@ -7,6 +7,7 @@ bool bTriggerDebugPageEnd = false;
 bool bTriggerDebugDetailed = false;
 bool bTriggerDebugEdited = false;
 bool bTriggerDebugTimerEdited = false;
+bool bTriggerExecuteLog = false;
 
 std::wstring SearchPattern;
 
@@ -112,6 +113,7 @@ DEFINE_HOOK(0x533066, CommandClassCallback_Register, 6)
 	MakeCommand<ObjectInfoClass>();
 	MakeCommand<ObjectInfoChangeClass>();
 	MakeCommand<TriggerInfoClass>();
+	MakeCommand<TriggerExecuteLogClass>();
 	MakeCommand<TriggerDebugClass>();
 	MakeCommand<TriggerDebugPageUpClass>();
 	MakeCommand<TriggerDebugPageDownClass>();
@@ -129,24 +131,16 @@ DEFINE_HOOK(0x5FACDF, _Options_LoadFromINI, 5)
 	if (!pINI)
 		return 0;
 
-	constexpr auto readDelims = ",";
-
 	ObjectInfoDisplay::DisplayLists.clear();
 	ObjectInfoDisplay::DisplayListIndex = 0;
 
 	const char* section = "ObjectInfoDisplayLists";
-	int itemsCount = pINI->GetKeyCount(section);
+	const int itemsCount = pINI->GetKeyCount(section);
 	for (int i = 0; i < itemsCount; ++i)
 	{
-		std::vector<std::string> objectsList;
-		char* context = nullptr;
-		pINI->ReadString(section, pINI->GetKeyName(section, i), "", Ares::readBuffer);
-
-		for (char* cur = strtok_s(Ares::readBuffer, readDelims, &context); cur; cur = strtok_s(nullptr, readDelims, &context))
-		{
-			objectsList.emplace_back(cur);
-		}
-		ObjectInfoDisplay::DisplayLists.push_back(objectsList);
+		char value[0x800] = { 0 };
+		pINI->ReadString(section, pINI->GetKeyName(section, i), "", value);
+		ObjectInfoDisplay::DisplayLists.push_back(ParsePresetList(value));
 	}
 
 	ObjectInfoDisplay::DisplayOffsetX = pINI->ReadInteger("ObjectInfoDisplayOffset", "X", 0);
@@ -531,7 +525,8 @@ DEFINE_HOOK(0x4F4583, GScreenClass_DrawOnTop_TheDarkSideOfTheMoon, 6)
 									power *= ((double)pBuilding->Health / (double)pBuilding->Type->Strength);
 								}
 								append("Power: %d", power);
-								append(", Total Power Output: %d, Total Power Drain: %d", pBuilding->Owner->PowerOutput, pBuilding->Owner->PowerDrain);
+								if (pBuilding->Owner)
+									append(", Total Power Output: %d, Total Power Drain: %d", pBuilding->Owner->PowerOutput, pBuilding->Owner->PowerDrain);
 								display();
 							}
 						}
@@ -549,8 +544,11 @@ DEFINE_HOOK(0x4F4583, GScreenClass_DrawOnTop_TheDarkSideOfTheMoon, 6)
 						}
 						if (ObjectInfoDisplay::CanDisplay("money", name) || allDisplay)
 						{
-							append("Money: %d", pBuilding->Owner->Available_Money());
-							display();
+							if (pBuilding->Owner)
+							{
+								append("Money: %d", pBuilding->Owner->Available_Money());
+								display();
+							}
 						}
 						if (ObjectInfoDisplay::CanDisplay("occupants", name) || allDisplay)
 						{

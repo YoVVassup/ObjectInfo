@@ -4,6 +4,18 @@ All notable changes to the ObjectInfo project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.0.4.1] - 2026-12-12
+
+### Added
+- **Unit test project** — `tests/ObjectInfoTests.vcxproj` checks `CanDisplay`, the INI preset parser, the trigger search filter and `RGB8882RGB565`. The engine-free helpers moved to `src/DisplayList.h` and `src/TriggerSearch.h`. Built with the solution and run in CI.
+- **Log Trigger Execute command** — new hotkey command that toggles logging of every executed trigger (frame, ID and name) to `debug.log`. Ported from Handama's commit `9f9cdbe`.
+
+### Bug Fixes
+- **Trigger data leak on destroy** — `TriggerClass_Destroy` now moves the runtime data out and then erases the `TriggerExtMap` entry. A leftover key pointed to freed memory and grew the map without limit. Expired triggers are capped at 1024 entries.
+- **Trigger Debug page size stuck** — `PageTriggerCount` is now recomputed every frame from the screen height instead of shrinking once and staying small. `CurrentPage` is clamped when the list shrinks. `Logic_Init` resets the page size.
+- **Crash on buildings without an owner** — the `power` and `money` fields now check `Owner` before reading `PowerOutput`, `PowerDrain` and `Available_Money()`.
+- **Empty preset showed nothing** — an empty entry in `[ObjectInfoDisplayLists]` now shows all fields, as the README and the INI comments state.
+
 ## [0.0.4.0] - 2026-09-02
 
 ### Safety & Stability

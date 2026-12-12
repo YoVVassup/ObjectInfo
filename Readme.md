@@ -97,6 +97,7 @@ Assign these in the game's keyboard options:
 | **Display Object Info** | Toggle the object info overlay | Release + Debug |
 | **Next Info Preset** | Cycle through display presets | Release + Debug |
 | **Dump Trigger Info** | Export all trigger data to `debug.log` | Release + Debug |
+| **Log Trigger Execute** | Toggle logging of every executed trigger (frame and name) to `debug.log` | Release + Debug |
 | **Trigger Debug Mode** | Toggle the interactive trigger debugger | Release + Debug |
 | **Trigger Debug Page Up** | Scroll up in the trigger list | Release + Debug |
 | **Trigger Debug Page Down** | Scroll down in the trigger list | Release + Debug |
@@ -322,13 +323,21 @@ Triggers that pass are selected by weighted random. Weight = 5000 means "fire im
 
 ```bash
 # Release build
-msbuild ObjectInfo.vcxproj /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143 /p:WindowsTargetPlatformVersion=10.0
+msbuild ObjectInfo.sln /p:Configuration=Release /p:Platform=x86
 
-# Debug build (includes Trigger Debug commands)
-msbuild ObjectInfo.vcxproj /p:Configuration=Debug /p:Platform=Win32 /p:PlatformToolset=v143 /p:WindowsTargetPlatformVersion=10.0
+# Debug build
+msbuild ObjectInfo.sln /p:Configuration=Debug /p:Platform=x86
 ```
 
+> **Note:** the platform in `ObjectInfo.sln` is `x86`. The inner project platform is `Win32`. Use `x86` on the command line: `msbuild ObjectInfo.sln` with `/p:Platform=Win32` fails with `MSB4126`.
+
 Output: `Release\ObjectInfo.dll` or `Debug\ObjectInfo.dll` + `objectinfo.ini`
+
+The solution also builds `ObjectInfoTests.exe` — unit tests for the engine-free helpers. Run it directly, it needs no game files:
+
+```bash
+Debug\ObjectInfoTests.exe
+```
 
 ## Project Structure
 
@@ -339,12 +348,17 @@ ObjectInfo/
 │   ├── TriggerDebug.cpp    # Trigger debug UI, mouse hooks, event tracking
 │   ├── AITriggerDebug.cpp  # AI Trigger Types decision-making panel
 │   ├── Common.h            # Shared types, globals, utilities, templates
-│   ├── Rules.h             # Display config, CanDisplay logic
+│   ├── Rules.h             # INI config helpers
+│   ├── DisplayList.h       # Display presets, preset parser, RGB565 (engine-free)
+│   ├── TriggerSearch.h     # Trigger search filter (engine-free)
 │   ├── command.h           # MakeCommand template
 │   ├── GeneralUtils.h/cpp  # String helpers (LoadStringUnlessMissing)
 │   ├── CopyProtection.cpp  # Debug-only DRM bypass hooks
 │   ├── version.h           # Version constants
 │   └── ObjectInfo.rc       # Windows VERSIONINFO resource
+├── tests/                  # Unit tests for the engine-free helpers
+│   ├── ObjectInfoTests.cpp
+│   └── ObjectInfoTests.vcxproj
 ├── YRpp/                   # Phobos-developers/YRpp submodule (phobos-dev)
 ├── objectinfo.ini          # Runtime configuration
 ├── ObjectInfo.vcxproj      # MSBuild project

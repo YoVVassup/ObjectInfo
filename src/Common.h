@@ -17,10 +17,10 @@
 #include <cmath>
 #include <string>
 #include <cwchar>
-#include <cwctype>
 #include <algorithm>
 #include <variant>
 #include <vector>
+#include <utility>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -53,6 +53,8 @@ inline void DrawTextOutline(const wchar_t* text, int x, int y, int color)
 #define SCREEN_EDGE_MARGIN 80       // Pixels off-screen before hiding overlay
 #define SCREEN_BOTTOM_THRESHOLD 150 // Min distance from bottom to flip overlay upward
 #define TEXT_LINE_HEIGHT 14         // Pixel height of one text line
+#define TRIGGER_PANEL_BOTTOM_MARGIN 100 // Space kept free below the trigger list
+#define DESTROYED_TRIGGERS_MAX 1024 // Max expired triggers kept in memory
 #define OUTLINE_RADIUS 2            // Outline thickness for DrawTextOutline
 #define APPEND_BUFFER_SIZE 0x400    // 1024 bytes for append format buffer
 
@@ -123,7 +125,6 @@ public:
 	int LastExecutedFrame = -1;    // Frame number of last execution (-1 = never)
 	int ExecutedCount = 0;         // Total number of times executed
 	std::vector<bool> OccuredEvents; // Per-condition satisfied state
-	bool Destroyed = false;        // Whether this trigger has been destroyed
 	int DestroyedFrame = -1;       // Frame when destroyed (-1 = not destroyed)
 	TriggerTypeClass* Type = nullptr; // Back-pointer to type (for destroyed triggers)
 	int ResetTimer = -1;           // Original timer value before manual edit (-1 = unmodified)
@@ -141,6 +142,7 @@ extern bool bTriggerDebugPageEnd;     // Reached last page of trigger list
 extern bool bTriggerDebugDetailed;    // Show detailed trigger info
 extern bool bTriggerDebugEdited;      // Search input was just submitted
 extern bool bTriggerDebugTimerEdited; // Timer input was just submitted
+extern bool bTriggerExecuteLog;       // Log every trigger execution to debug.log
 
 // --- Search state ---
 extern std::wstring SearchPattern;    // Current trigger search/filter string
@@ -290,12 +292,6 @@ inline int DrawTextButton(const wchar_t* text, int x, int y, int color, Rectangl
 	return rect.X + wanted.Width;
 }
 
-/// Converts 8-bit RGB components to 16-bit RGB565 format used by the game surface.
-inline int RGB8882RGB565(int r, int g, int b)
-{
-	return ((r & 0b11111000) << 8) | ((g & 0b11111100) << 3) | (b >> 3);
-}
-
 /// Converts a narrow string (ANSI codepage) to a wide string.
 inline std::wstring A2W(const char* str)
 {
@@ -350,7 +346,6 @@ inline void Message(const wchar_t* pFormat, ...)
 // Forward Declarations
 // ============================================================================
 
-std::wstring to_lower(const wchar_t* s);
 void GetEventList(TEventClass* pEvent, std::vector<int>& List);
 void GetEventCount(TEventClass* pEvent, int& count);
 void SortTriggerArray(TriggerSort sortType);
@@ -387,6 +382,27 @@ public:
 	virtual const wchar_t* GetUIDescription() const override
 	{
 		return GeneralUtils::LoadStringUnlessMissing("TXT_DUMP_TRIGGER_INFO_DESC", L"Dump Trigger Info to debug.log.");
+	}
+	virtual void Execute(WWKey eInput) const override;
+};
+
+/// Logs the frame and name of every executed trigger to debug.log.
+/// Ported from Handama's commit 9f9cdbe ("add log trigger execution command").
+class TriggerExecuteLogClass : public CommandClass
+{
+public:
+	virtual const char* GetName() const override { return "Log Trigger Execute"; }
+	virtual const wchar_t* GetUIName() const override
+	{
+		return GeneralUtils::LoadStringUnlessMissing("TXT_TRIGGER_EXECUTE_LOG", L"Log Trigger Execute");
+	}
+	virtual const wchar_t* GetUICategory() const override
+	{
+		return GeneralUtils::LoadStringUnlessMissing("TXT_DEVELOPMENT", L"Development");
+	}
+	virtual const wchar_t* GetUIDescription() const override
+	{
+		return GeneralUtils::LoadStringUnlessMissing("TXT_TRIGGER_EXECUTE_LOG_DESC", L"Log each executed trigger's frame and name to debug.log.");
 	}
 	virtual void Execute(WWKey eInput) const override;
 };

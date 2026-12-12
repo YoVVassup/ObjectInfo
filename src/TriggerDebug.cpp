@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "TriggerSearch.h"
 #include <WWMouseClass.h>
 
 int TriggerDebugStartX = 10;
@@ -28,48 +29,13 @@ std::vector<ComparableTrigger> SortedAllTriggers;
 TriggerSort LastSortedType = Raw;
 bool bTriggerCacheDirty = true;
 
-std::wstring to_lower(const wchar_t* s) {
-	std::wstring result;
-	while (*s) {
-		result += std::towlower(*s++);
-	}
-	return result;
-}
-
-static std::wstring trim(const std::wstring& s) {
-	auto start = s.find_first_not_of(L" \t\n\r\f\v");
-	if (start == std::wstring::npos)
+/// Text the search box matches against: "ID (Name)". Empty when the type is incomplete.
+static std::wstring GetTriggerSearchText(TriggerTypeClass* pType)
+{
+	if (!pType || !pType->ID || !pType->Name)
 		return {};
-	auto end = s.find_last_not_of(L" \t\n\r\f\v");
-	return s.substr(start, end - start + 1);
-}
 
-template<typename Item, typename GetTypeFn>
-static std::vector<Item> match_trigger_patterns(const std::vector<Item>& items, const wchar_t* source, GetTypeFn getType) {
-	std::vector<Item> result;
-	std::wstring lower_source = trim(to_lower(source));
-
-	if (lower_source.empty())
-		return result;
-
-	bool exclude = false;
-	if (lower_source.front() == L'!' && lower_source.back() == L'!' && lower_source.length() > 2) {
-		lower_source = lower_source.substr(1, lower_source.length() - 2);
-		exclude = true;
-	}
-
-	for (const auto& item : items) {
-		auto* type = getType(item);
-		if (!type || !type->ID || !type->Name)
-			continue;
-		std::string formatted = Format("%s (%s)", type->get_ID(), type->Name);
-		std::wstring pattern = to_lower(A2W(formatted.c_str()).c_str());
-		bool matches = pattern.find(lower_source) != std::wstring::npos;
-		if (exclude ? !matches : matches)
-			result.push_back(item);
-	}
-
-	return result;
+	return A2W(Format("%s (%s)", pType->get_ID(), pType->Name).c_str());
 }
 
 void GetEventList(TEventClass* pEvent, std::vector<int>& List)
@@ -116,10 +82,10 @@ void SortTriggerArray(TriggerSort sortType)
 
 		if (!SearchPattern.empty())
 		{
-			SortedTriggerArray = match_trigger_patterns(SortedTriggerArray, SearchPattern.c_str(),
-				[](TriggerClass* item) -> TriggerTypeClass* { return item ? item->Type : nullptr; });
-			SortedDestroyedTriggers = match_trigger_patterns(DestroyedTriggers, SearchPattern.c_str(),
-				[](const TriggerClassExt& item) -> TriggerTypeClass* { return item.Type; });
+			SortedTriggerArray = FilterBySearch(SortedTriggerArray, SearchPattern,
+				[](TriggerClass* item) { return GetTriggerSearchText(item ? item->Type : nullptr); });
+			SortedDestroyedTriggers = FilterBySearch(DestroyedTriggers, SearchPattern,
+				[](const TriggerClassExt& item) { return GetTriggerSearchText(item.Type); });
 		}
 		else
 		{
@@ -268,6 +234,11 @@ void TriggerInfoClass::Execute(WWKey eInput) const
 	Message(L"Trigger Info Dumped");
 }
 
+void TriggerExecuteLogClass::Execute(WWKey eInput) const
+{
+	bTriggerExecuteLog = !bTriggerExecuteLog;
+}
+
 void TriggerDebugClass::Execute(WWKey eInput) const
 {
 	bTriggerDebug = !bTriggerDebug;
@@ -372,24 +343,18 @@ void ProcessTriggers(TriggerClass* pTrigger)
 
 void DrawTriggerDebug()
 {
-	auto DrawText = [](const wchar_t* string, int& offsetX, int& offsetY, int color, int index) {
-
-		auto h = DSurface::Composite->GetHeight();
-
+	// Draws one trigger row and stores its click rectangle. The page size below
+	// already guarantees that every row of the page fits on the screen.
+	auto DrawText = [](const wchar_t* string, int offsetX, int& offsetY, int color, int index) {
 		auto wanted = GetTextDimensionsCompat(string);
 		wanted.Height = TEXT_LINE_HEIGHT;
 
-		if (wanted.Height + offsetY >= h - 100)
-			return false;
-
-		RectangleStruct rect = { offsetX , offsetY, wanted.Width, wanted.Height };
+		RectangleStruct rect = { offsetX, offsetY, wanted.Width, wanted.Height };
 		TriggerDebugRect[index] = rect;
 
 		DrawTextOutline(string, rect.X, rect.Y, color);
-
 		offsetY += wanted.Height;
-		return true;
-		};
+	};
 
 	SortTriggerArray(Sort);
 	int DisplayX = TriggerDebugStartX;
@@ -410,7 +375,6 @@ void DrawTriggerDebug()
 	{
 		TriggerDebugRect[i] = { 0,0,0,0 };
 	}
-	bTriggerDebugPageEnd = true;
 
 	if (bTriggerDebugTimerEdited && !MessageListClass::Instance.HasEditFocus())
 	{
@@ -471,7 +435,18 @@ void DrawTriggerDebug()
 
 	DisplayY += TEXT_LINE_HEIGHT * 2;
 
-	for (int i = CurrentPage * PageTriggerCount; i < std::min((int)SortedAllTriggers.size(), (CurrentPage + 1) * PageTriggerCount); i++) {
+	// Rows per page depend on the screen height and on the panel position, so
+	// they are recomputed every frame. A fixed capacity would page for the
+	// wrong number of entries.
+	const int surfH = DSurface::Composite->GetHeight();
+	PageTriggerCount = std::clamp((surfH - DisplayY - TRIGGER_PANEL_BOTTOM_MARGIN) / TEXT_LINE_HEIGHT, 1, RECT_COUNT);
+
+	const int totalTriggers = (int)SortedAllTriggers.size();
+	const int lastPage = totalTriggers > 0 ? (totalTriggers - 1) / PageTriggerCount : 0;
+	CurrentPage = std::clamp(CurrentPage, 0, lastPage);
+	bTriggerDebugPageEnd = (CurrentPage >= lastPage);
+
+	for (int i = CurrentPage * PageTriggerCount; i < std::min(totalTriggers, (CurrentPage + 1) * PageTriggerCount); i++) {
 		std::string text;
 		bool enabled = false;
 		auto& obj = SortedAllTriggers[i];
@@ -554,18 +529,8 @@ void DrawTriggerDebug()
 		{
 			textColor = COLOR_TRIGGER_DISABLED;
 		}
-		if (!DrawText(wtext.c_str(),
-			DisplayX, DisplayY, textColor, i - CurrentPage * PageTriggerCount))
-		{
-			if (PageTriggerCount == RECT_COUNT)
-				PageTriggerCount = i - CurrentPage * PageTriggerCount;
-			bTriggerDebugPageEnd = false;
-			break;
-		}
-		if (i == (CurrentPage + 1) * PageTriggerCount - 1 && i != (int)SortedAllTriggers.size() - 1)
-			bTriggerDebugPageEnd = false;
+		DrawText(wtext.c_str(), DisplayX, DisplayY, textColor, i - CurrentPage * PageTriggerCount);
 	}
-
 }
 
 DEFINE_HOOK(0x69300B, ScrollClass_MouseUpdate_SkipMouseActionUpdate, 6)
@@ -862,6 +827,7 @@ DEFINE_HOOK(0x692F85, ScrollClass_MouseUpdate_SkipMouseLongPress, 7)
 DEFINE_HOOK(0x6851F0, Logic_Init, 5)
 {
 	CurrentPage = 0;
+	PageTriggerCount = RECT_COUNT;
 	TriggerExtMap.clear();
 	SortedTriggerArray.clear();
 	DestroyedTriggers.clear();
@@ -877,6 +843,13 @@ DEFINE_HOOK(0x7265D1, TriggerClass_FireActions, 5)
 	GET(TriggerClass*, pTrigger, EDI);
 	TriggerExtMap[pTrigger].LastExecutedFrame = Unsorted::CurrentFrame;
 	TriggerExtMap[pTrigger].ExecutedCount++;
+
+	if (bTriggerExecuteLog && pTrigger->Type)
+	{
+		Log("[Trigger Execute] Frame: %d, Trigger: %s (%s)\n",
+			Unsorted::CurrentFrame, pTrigger->Type->get_ID(), pTrigger->Type->Name);
+	}
+
 	return 0;
 }
 
@@ -913,11 +886,20 @@ DEFINE_HOOK(0x726564, TriggerClass_RegisterEvent_Record, 6)
 DEFINE_HOOK(0x726720, TriggerClass_Destroy, 7)
 {
 	GET(TriggerClass*, pThis, ECX);
-	auto& destroyed = DestroyedTriggers.emplace_back(TriggerExtMap[pThis]);
 
-	destroyed.Destroyed = true;
-	destroyed.DestroyedFrame = Unsorted::CurrentFrame;
-	destroyed.Type = pThis->Type;
+	// The engine frees the TriggerClass right after this hook. Move the runtime
+	// data out, then drop the map entry so no key points to freed memory.
+	auto it = TriggerExtMap.find(pThis);
+	TriggerClassExt data = (it != TriggerExtMap.end()) ? std::move(it->second) : TriggerClassExt{};
+	TriggerExtMap.erase(it);
+
+	data.DestroyedFrame = Unsorted::CurrentFrame;
+	data.Type = pThis->Type;
+	DestroyedTriggers.push_back(std::move(data));
+
+	// Keep the expired list bounded on long sessions.
+	if (DestroyedTriggers.size() > DESTROYED_TRIGGERS_MAX)
+		DestroyedTriggers.erase(DestroyedTriggers.begin());
 
 	bTriggerCacheDirty = true;
 	return 0;
