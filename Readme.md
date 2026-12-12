@@ -335,6 +335,9 @@ Output: `Release\ObjectInfo.dll` or `Debug\ObjectInfo.dll` + `objectinfo.ini`
 Some hooks are not suitable for a public repository. Put them in `src/LocalDebugHooks.cpp`.
 That file is ignored by git and compiled only in Debug, and only when it exists. A clean clone builds without it.
 
+Keep this file private. It is not in git, so a backup must live outside the repository, in a
+private archive or a private repository of your own. Never move it back into a tracked path.
+
 The solution also builds `ObjectInfoTests.exe` — unit tests for the engine-free helpers. Run it directly, it needs no game files:
 
 ```bash
