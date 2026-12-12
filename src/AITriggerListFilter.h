@@ -70,18 +70,16 @@ enum class AiHouseChange
 	LeftGame, // the selected house left the game
 };
 
-/// Page after Page Up, on the button and on the hotkey: the page before, and the
-/// first page goes to the last one.
-inline int AiPageAfterPageUp(int page, int total, int perPage)
+/// Page after a Page Up or Page Down press, on the button and on the hotkey.
+/// forward moves to the next page, back to the page before. The first page
+/// wraps to the last one, and the last page back to the first.
+inline int AiPageAfterStep(int page, bool forward, int total, int perPage)
 {
-	return page <= 0 ? AiLastPage(total, perPage) : page - 1;
-}
+	const int last = AiLastPage(total, perPage);
+	if (forward)
+		return page >= last ? 0 : page + 1;
 
-/// Page after Page Down, on the button and on the hotkey: the next page, and the
-/// last page goes back to the first.
-inline int AiPageAfterPageDown(int page, int total, int perPage)
-{
-	return page >= AiLastPage(total, perPage) ? 0 : page + 1;
+	return page <= 0 ? last : page - 1;
 }
 
 /// Page after the house selection changed. A picked house starts its list at

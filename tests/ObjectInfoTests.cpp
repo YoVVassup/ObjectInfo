@@ -642,11 +642,13 @@ static void TestAiTriggerRules()
 	CHECK_EQ(PanelRowIndex(1, 30, -1, 70), -1);
 	CHECK_EQ(PanelRowIndex(2, 30, 20, 70), -1);
 
-	// Page Down follows one rule on the button and on the hotkey: the page
-	// moves on, and the last page goes back to the first.
-	CHECK_EQ(AiPageAfterPageDown(0, 70, 30), 1);
-	CHECK_EQ(AiPageAfterPageDown(2, 70, 30), 0);
-	CHECK_EQ(AiPageAfterPageDown(0, 10, 30), 0); // one page only: it stays on it
+	// Both page buttons and both hotkeys follow one rule: the page moves on or
+	// back, and a step off either end wraps to the other end.
+	CHECK_EQ(AiPageAfterStep(0, true, 70, 30), 1);
+	CHECK_EQ(AiPageAfterStep(2, true, 70, 30), 0);
+	CHECK_EQ(AiPageAfterStep(2, false, 70, 30), 1);
+	CHECK_EQ(AiPageAfterStep(0, false, 70, 30), 2);
+	CHECK_EQ(AiPageAfterStep(0, true, 10, 30), 0); // one page only
 
 	// The house button starts every picked house at the first page, even when
 	// the new list still has the page the old one was on.
@@ -665,12 +667,6 @@ static void TestAiTriggerRules()
 	CHECK_EQ(AiNextHouse(0, 3), 1);
 	CHECK_EQ(AiNextHouse(2, 3), -1);
 	CHECK_EQ(AiNextHouse(0, 0), -1);
-
-	// Page Up follows one rule on the button and on the hotkey: the page before,
-	// and the first page goes to the last one.
-	CHECK_EQ(AiPageAfterPageUp(2, 70, 30), 1);
-	CHECK_EQ(AiPageAfterPageUp(0, 70, 30), 2);
-	CHECK_EQ(AiPageAfterPageUp(0, 10, 30), 0); // one page only: it stays on it
 
 	// A click on the status column toggles the trigger; the rest shows its text.
 	CHECK_EQ(AiClickOnStatusColumn(105, 100, 15), true);

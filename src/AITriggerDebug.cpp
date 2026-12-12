@@ -90,7 +90,7 @@ void AITriggerDebugPageUpClass::Execute(WWKey eInput) const
 		std::vector<HouseClass*> aiHouses;
 		GetAIHouses(aiHouses);
 		const int total = GetTotalRelevantTriggers(aiHouses, AITriggerDebugSelectedHouse);
-		AITriggerDebugPage = AiPageAfterPageUp(AITriggerDebugPage, total, AITriggerDebugPerPage);
+		AITriggerDebugPage = AiPageAfterStep(AITriggerDebugPage, false, total, AITriggerDebugPerPage);
 	}
 }
 
@@ -102,7 +102,7 @@ void AITriggerDebugPageDownClass::Execute(WWKey eInput) const
 		std::vector<HouseClass*> aiHouses;
 		GetAIHouses(aiHouses);
 		const int total = GetTotalRelevantTriggers(aiHouses, AITriggerDebugSelectedHouse);
-		AITriggerDebugPage = AiPageAfterPageDown(AITriggerDebugPage, total, AITriggerDebugPerPage);
+		AITriggerDebugPage = AiPageAfterStep(AITriggerDebugPage, true, total, AITriggerDebugPerPage);
 	}
 }
 
@@ -634,12 +634,12 @@ void HandleAITriggerDebugClick()
 		{
 		case AITriggerButton::PageUp:
 			// The same rule as the hotkey, over the list of the last draw.
-			AITriggerDebugPage = AiPageAfterPageUp(AITriggerDebugPage, (int)sFilteredTriggers.size(), AITriggerDebugPerPage);
+			AITriggerDebugPage = AiPageAfterStep(AITriggerDebugPage, false, (int)sFilteredTriggers.size(), AITriggerDebugPerPage);
 			break;
 		case AITriggerButton::PageDown:
 		{
 			// The same rule as the hotkey, over the list of the last draw.
-			AITriggerDebugPage = AiPageAfterPageDown(AITriggerDebugPage, (int)sFilteredTriggers.size(), AITriggerDebugPerPage);
+			AITriggerDebugPage = AiPageAfterStep(AITriggerDebugPage, true, (int)sFilteredTriggers.size(), AITriggerDebugPerPage);
 			break;
 		}
 		case AITriggerButton::HouseLeft:
