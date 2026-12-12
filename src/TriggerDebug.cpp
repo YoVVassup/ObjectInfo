@@ -1,6 +1,7 @@
 #include "Common.h"
 #include "TriggerSearch.h"
 #include "TriggerListSort.h"
+#include "TriggerPaging.h"
 #include <WWMouseClass.h>
 
 int TriggerDebugStartX = 10;
@@ -21,9 +22,7 @@ RectangleStruct TriggerDebugSort{ 0 };
 RectangleStruct TriggerDebugSearch{ 0 };
 RectangleStruct TriggerDebugEnableModified{ 0 };
 
-std::vector<TriggerClassExt> DestroyedTriggers;
-
-std::map<TriggerClass*, TriggerClassExt> TriggerExtMap;
+TriggerRuntimeStore<TriggerClass*, TriggerClassExt> TriggerStore(DESTROYED_TRIGGERS_MAX);
 std::vector<TriggerListEntry> SortedAllTriggers;
 TriggerSort LastSortedType = Raw;
 bool bTriggerCacheDirty = true;
@@ -35,13 +34,6 @@ static std::wstring GetTriggerSearchText(TriggerTypeClass* pType)
 		return {};
 
 	return A2W(Format("%s (%s)", pType->get_ID(), pType->Name).c_str());
-}
-
-void GetEventList(TEventClass* pEvent, std::vector<int>& List)
-{
-	// A loop, not recursion: a malformed chain must not grow the stack.
-	for (auto pCurrent = pEvent; pCurrent; pCurrent = pCurrent->NextEvent)
-		List.push_back((int)pCurrent->EventKind);
 }
 
 void GetEventCount(TEventClass* pEvent, int& count)
@@ -72,7 +64,7 @@ void SortTriggerArray(TriggerSort sortType)
 		for (int i = 0; i < TriggerClass::Array.Count; i++)
 			SortedAllTriggers.push_back(TriggerListEntry{ TriggerClass::Array.GetItem(i) });
 
-		for (const auto& ext : DestroyedTriggers)
+		for (const auto& ext : TriggerStore.Destroyed())
 			SortedAllTriggers.push_back(TriggerListEntry{ nullptr, ext });
 
 		if (!SearchPattern.empty())
@@ -267,17 +259,22 @@ void ProcessTriggers(TriggerClass* pTrigger)
 		switch (Mode)
 		{
 		case ForceRun:
+		{
 			if (pTrigger->Type && pTrigger->Type->House)
 				ProcessActions(pTrigger->Type->FirstAction, pTrigger, 0);
-			TriggerExtMap[pTrigger].LastExecutedFrame = Unsorted::CurrentFrame;
-			TriggerExtMap[pTrigger].ExecutedCount++;
+
+			auto& ext = TriggerStore.Get(pTrigger);
+			ext.LastExecutedFrame = Unsorted::CurrentFrame;
+			ext.ExecutedCount++;
+
 			if (pTrigger->Type && pTrigger->Type->Name)
 				Message(L"Executed trigger <%s>", A2W(pTrigger->Type->Name).c_str());
 			break;
+		}
 		case Enable:
 		{
 			pTrigger->Enable();
-			auto& ext = TriggerExtMap[pTrigger];
+			auto& ext = TriggerStore.Get(pTrigger);
 			if (ext.ResetTimer > -1)
 			{
 				pTrigger->Timer.TimeLeft = ext.ResetTimer;
@@ -308,7 +305,7 @@ void ProcessTriggers(TriggerClass* pTrigger)
 			else
 			{
 				pTrigger->Timer.TimeLeft = ChangedTimer;
-				TriggerExtMap[pTrigger].ResetTimer = ChangedTimer;
+				TriggerStore.Get(pTrigger).ResetTimer = ChangedTimer;
 			}
 			if (pTrigger->Type && pTrigger->Type->Name)
 				Message(L"Set trigger <%s> timer to %d", A2W(pTrigger->Type->Name).c_str(), ChangedTimer);
@@ -412,80 +409,91 @@ void DrawTriggerDebug()
 	const int surfH = DSurface::Composite->GetHeight();
 	PageTriggerCount = std::clamp((surfH - DisplayY - TRIGGER_PANEL_BOTTOM_MARGIN) / TEXT_LINE_HEIGHT, 1, RECT_COUNT);
 
-	const int totalTriggers = (int)SortedAllTriggers.size();
-	const int lastPage = totalTriggers > 0 ? (totalTriggers - 1) / PageTriggerCount : 0;
-	CurrentPage = std::clamp(CurrentPage, 0, lastPage);
-	bTriggerDebugPageEnd = (CurrentPage >= lastPage);
+	const TriggerPage page = GetTriggerPage((int)SortedAllTriggers.size(), PageTriggerCount, CurrentPage);
+	CurrentPage = page.index;
+	bTriggerDebugPageEnd = page.atEnd;
 
-	for (int i = CurrentPage * PageTriggerCount; i < std::min(totalTriggers, (CurrentPage + 1) * PageTriggerCount); i++) {
-		std::string text;
+	// One text and one wide buffer for the whole list: clear keeps their
+	// storage, so a row stops allocating after the first frames.
+	std::string text;
+	std::wstring wtext;
+
+	for (int i = page.first; i < page.end; i++) {
+		text.clear();
 		bool enabled = false;
 		auto& obj = SortedAllTriggers[i];
 		if (auto trigger = obj.pTrigger)
 		{
-			auto& ext = TriggerExtMap[trigger];
-			if (trigger->Enabled)
-				enabled = true;
-			text = Format("%s (%s)", trigger->Type->get_ID(), trigger->Type->Name);
+			// Read only: drawing must not add an entry to the map. An untracked
+			// trigger shows the default values of TriggerClassExt.
+			const TriggerClassExt noExt;
+			const auto* pExt = TriggerStore.Find(trigger);
+			const auto& ext = pExt ? *pExt : noExt;
+			enabled = trigger->Enabled;
+			AppendFormat(text, "%s (%s)", trigger->Type->get_ID(), trigger->Type->Name);
 			if (bTriggerDebugDetailed)
 			{
 				int timeLeft = trigger->Enabled ? trigger->Timer.GetTimeLeft() : trigger->Timer.TimeLeft;
 				if (timeLeft > 0)
 				{
-					text += Format(", Frame Left(s): %d(%ds)", timeLeft, FRAMES_TO_SECONDS(timeLeft));
+					AppendFormat(text, ", Frame Left(s): %d(%ds)", timeLeft, FRAMES_TO_SECONDS(timeLeft));
 					if (ext.ResetTimer > -1)
 						text += " (Modified)";
 				}
 				int lastExecutedFrame = ext.LastExecutedFrame;
 				if (lastExecutedFrame > -1)
 				{
-					text += Format(", Last Executed Frame(s): %d(%ds)", lastExecutedFrame, FRAMES_TO_SECONDS(lastExecutedFrame));
+					AppendFormat(text, ", Last Executed Frame(s): %d(%ds)", lastExecutedFrame, FRAMES_TO_SECONDS(lastExecutedFrame));
 				}
 				int executedCount = ext.ExecutedCount;
 				if (executedCount > 0)
 				{
-					text += Format(", Execute Count: %d", executedCount);
+					AppendFormat(text, ", Execute Count: %d", executedCount);
 				}
-				if (trigger->Enabled)
+				if (trigger->Enabled && !ext.OccuredEvents.empty())
 				{
-					if (!ext.OccuredEvents.empty())
-					{
-						std::vector<int> eventList;
-						GetEventList(trigger->Type->FirstEvent, eventList);
-						text += ", Conditions:";
-						for (int j = eventList.size() - 1; j >= 0; --j)
-						{
-							text += Format(" %d[%s]", eventList[j], ext.OccuredEvents[j] ? "@" : "  ");
-						}
-					}
+					// The event mask is 32 bits wide, so a trigger has at most 32
+					// conditions. They are shown last first, so collect them first.
+					std::array<int, 32> kinds{};
+					size_t kindCount = 0;
+
+					for (auto pEvent = trigger->Type->FirstEvent; pEvent && kindCount < kinds.size(); pEvent = pEvent->NextEvent)
+						kinds[kindCount++] = (int)pEvent->EventKind;
+
+					// Never read past the tracked state.
+					kindCount = std::min(kindCount, ext.OccuredEvents.size());
+
+					text += ", Conditions:";
+					for (size_t j = kindCount; j > 0; --j)
+						AppendFormat(text, " %d[%s]", kinds[j - 1], ext.OccuredEvents[j - 1] ? "@" : "  ");
 				}
 			}
 		}
 		else
 		{
 			const auto& ext = obj.destroyed;
-			text = Format("<Expired> %s (%s)", ext.Type->get_ID(), ext.Type->Name);
+			AppendFormat(text, "<Expired> %s (%s)", ext.Type->get_ID(), ext.Type->Name);
 			if (bTriggerDebugDetailed)
 			{
 				int lastExecutedFrame = ext.LastExecutedFrame;
 				if (lastExecutedFrame > -1)
 				{
-					text += Format(", Last Executed Frame(s): %d(%ds)", lastExecutedFrame, FRAMES_TO_SECONDS(lastExecutedFrame));
+					AppendFormat(text, ", Last Executed Frame(s): %d(%ds)", lastExecutedFrame, FRAMES_TO_SECONDS(lastExecutedFrame));
 				}
 				int executedCount = ext.ExecutedCount;
 				if (executedCount > 0)
 				{
-					text += Format(", Execute Count: %d", executedCount);
+					AppendFormat(text, ", Execute Count: %d", executedCount);
 				}
 				int destroyedFrame = ext.DestroyedFrame;
 				if (destroyedFrame > 0)
 				{
-					text += Format(", Expired Frame(s): %d(%ds)", destroyedFrame, FRAMES_TO_SECONDS(destroyedFrame));
+					AppendFormat(text, ", Expired Frame(s): %d(%ds)", destroyedFrame, FRAMES_TO_SECONDS(destroyedFrame));
 				}
 			}
 		}
 
-		auto wtext = A2W(text.c_str());
+		ToWide(text.c_str(), wtext);
 		int textColor;
 		if (!obj.IsActive())
 		{
@@ -499,7 +507,7 @@ void DrawTriggerDebug()
 		{
 			textColor = COLOR_TRIGGER_DISABLED;
 		}
-		DrawText(wtext.c_str(), DisplayX, DisplayY, textColor, i - CurrentPage * PageTriggerCount);
+		DrawText(wtext.c_str(), DisplayX, DisplayY, textColor, i - page.first);
 	}
 }
 
@@ -721,7 +729,7 @@ DEFINE_HOOK(0x6931A5, ScrollClass_WindowsProcedure_PressLeftMouseButton, 6)
 			{
 				for (int i = 0; i < TriggerClass::Array.Count; i++) {
 					auto pTrigger = TriggerClass::Array.GetItem(i);
-					auto& ext = TriggerExtMap[pTrigger];
+					auto& ext = TriggerStore.Get(pTrigger);
 					if (ext.ResetTimer > -1)
 					{
 						pTrigger->Enable();
@@ -798,8 +806,7 @@ DEFINE_HOOK(0x6851F0, Logic_Init, 5)
 {
 	CurrentPage = 0;
 	PageTriggerCount = RECT_COUNT;
-	TriggerExtMap.clear();
-	DestroyedTriggers.clear();
+	TriggerStore.Clear();
 	SortedAllTriggers.clear();
 	bTriggerCacheDirty = true;
 	LastSortedType = Raw;
@@ -809,8 +816,9 @@ DEFINE_HOOK(0x6851F0, Logic_Init, 5)
 DEFINE_HOOK(0x7265D1, TriggerClass_FireActions, 5)
 {
 	GET(TriggerClass*, pTrigger, EDI);
-	TriggerExtMap[pTrigger].LastExecutedFrame = Unsorted::CurrentFrame;
-	TriggerExtMap[pTrigger].ExecutedCount++;
+	auto& ext = TriggerStore.Get(pTrigger);
+	ext.LastExecutedFrame = Unsorted::CurrentFrame;
+	ext.ExecutedCount++;
 
 	if (bTriggerExecuteLog && pTrigger->Type)
 	{
@@ -824,14 +832,12 @@ DEFINE_HOOK(0x7265D1, TriggerClass_FireActions, 5)
 DEFINE_HOOK(0x7264C0, TriggerClass_RegisterEvent_Clear, 7)
 {
 	GET(TriggerClass*, pThis, ECX);
-	TriggerExtMap[pThis].OccuredEvents.clear();
+	auto& events = TriggerStore.Get(pThis).OccuredEvents;
+	events.clear();
 
 	int count = 0;
 	GetEventCount(pThis->Type->FirstEvent, count);
-	for (int i = 0; i < count; ++i)
-	{
-		TriggerExtMap[pThis].OccuredEvents.push_back(false);
-	}
+	events.resize(count);
 	return 0;
 }
 
@@ -844,7 +850,7 @@ DEFINE_HOOK(0x726564, TriggerClass_RegisterEvent_Record, 6)
 
 	// Lowest set bit: a mask with several bits set still maps to one condition.
 	const unsigned int index = std::countr_zero(eventBit);
-	auto& events = TriggerExtMap[pThis].OccuredEvents;
+	auto& events = TriggerStore.Get(pThis).OccuredEvents;
 	if (index < events.size())
 		events[index] = true;
 
@@ -856,18 +862,14 @@ DEFINE_HOOK(0x726720, TriggerClass_Destroy, 7)
 	GET(TriggerClass*, pThis, ECX);
 
 	// The engine frees the TriggerClass right after this hook. Move the runtime
-	// data out, then drop the map entry so no key points to freed memory.
-	auto it = TriggerExtMap.find(pThis);
-	TriggerClassExt data = (it != TriggerExtMap.end()) ? std::move(it->second) : TriggerClassExt{};
-	TriggerExtMap.erase(it);
+	// data out, then drop the entry so no key points to freed memory. A trigger
+	// can be destroyed without ever being tracked; Take handles that case.
+	TriggerClassExt data;
+	TriggerStore.Take(pThis, data);
 
 	data.DestroyedFrame = Unsorted::CurrentFrame;
 	data.Type = pThis->Type;
-	DestroyedTriggers.push_back(std::move(data));
-
-	// Keep the expired list bounded on long sessions.
-	if (DestroyedTriggers.size() > DESTROYED_TRIGGERS_MAX)
-		DestroyedTriggers.erase(DestroyedTriggers.begin());
+	TriggerStore.PushDestroyed(std::move(data));
 
 	bTriggerCacheDirty = true;
 	return 0;

@@ -2,11 +2,14 @@
 // ObjectInfoTests.cpp - Unit tests for the engine-free helper headers
 //
 // Covers ObjectInfoDisplay::CanDisplay, the INI preset parser, RGB8882RGB565,
-// the Trigger Debug search filter and the list text ordering. Returns a
-// non-zero exit code on failure.
+// the Trigger Debug search filter, AppendFormat, the trigger runtime store and
+// the list text ordering. Returns a non-zero exit code on failure.
 // ============================================================================
 
 #include "DisplayList.h"
+#include "TextFormat.h"
+#include "TriggerPaging.h"
+#include "TriggerRuntimeStore.h"
 #include "TriggerSearch.h"
 #include "TriggerListSort.h"
 
@@ -33,6 +36,7 @@ static std::string Describe(const std::wstring& value)
 static std::string Describe(const std::string& value) { return value; }
 static std::string Describe(bool value) { return value ? "true" : "false"; }
 static std::string Describe(int value) { return std::to_string(value); }
+static std::string Describe(size_t value) { return std::to_string(value); }
 
 static std::string Describe(const std::vector<std::string>& value)
 {
@@ -176,6 +180,135 @@ static void TestSearchFilter()
 	CHECK_EQ(FilterBySearch(withEmpty, L"!zzz!", identity), (std::vector<std::string>{ "Beta (BBB)" }));
 }
 
+// --- AppendFormat ---------------------------------------------------------
+
+static void TestAppendFormat()
+{
+	// Several appends give the same text as Format with concatenation.
+	std::string text;
+	AppendFormat(text, "%s (%s)", "AAAA", "Bravo");
+	AppendFormat(text, ", Frame Left(s): %d(%ds)", 180, 3);
+	AppendFormat(text, ", Execute Count: %d", 2);
+	CHECK_EQ(text, Format("%s (%s)", "AAAA", "Bravo")
+		+ Format(", Frame Left(s): %d(%ds)", 180, 3)
+		+ Format(", Execute Count: %d", 2));
+	CHECK_EQ(text, std::string("AAAA (Bravo), Frame Left(s): 180(3s), Execute Count: 2"));
+
+	// An empty format appends nothing to a non-empty text.
+	const std::string kept = text;
+	AppendFormat(text, "%s", "");
+	CHECK_EQ(text, kept);
+
+	// Appending to a non-empty text keeps its start.
+	std::string prefixed = "ID: ";
+	AppendFormat(prefixed, "%d", 42);
+	CHECK_EQ(prefixed, std::string("ID: 42"));
+
+	// An empty string stays empty when the format is empty, and gets the text otherwise.
+	std::string empty;
+	AppendFormat(empty, "");
+	CHECK_EQ(empty, std::string(""));
+	AppendFormat(empty, "%s", "solo");
+	CHECK_EQ(empty, std::string("solo"));
+}
+
+// --- Trigger debug paging -------------------------------------------------
+
+static void TestTriggerPage()
+{
+	// An empty list has one page with no rows.
+	TriggerPage page = GetTriggerPage(0, 10, 0);
+	CHECK_EQ(page.index, 0);
+	CHECK_EQ(page.first, 0);
+	CHECK_EQ(page.end, 0);
+	CHECK_EQ(page.atEnd, true);
+
+	// A page past the end is clamped to the last page.
+	page = GetTriggerPage(25, 10, 9);
+	CHECK_EQ(page.index, 2);
+	CHECK_EQ(page.first, 20);
+	CHECK_EQ(page.end, 25);
+	CHECK_EQ(page.atEnd, true);
+
+	// A negative page is clamped to the first page.
+	page = GetTriggerPage(25, 10, -3);
+	CHECK_EQ(page.index, 0);
+	CHECK_EQ(page.first, 0);
+	CHECK_EQ(page.end, 10);
+	CHECK_EQ(page.atEnd, false);
+
+	// A middle page covers its own rows and is not the end.
+	page = GetTriggerPage(25, 10, 1);
+	CHECK_EQ(page.first, 10);
+	CHECK_EQ(page.end, 20);
+	CHECK_EQ(page.atEnd, false);
+
+	// Fewer rows than one page.
+	page = GetTriggerPage(3, 10, 0);
+	CHECK_EQ(page.end, 3);
+	CHECK_EQ(page.atEnd, true);
+
+	// An exact multiple of the page size has no empty trailing page: a page
+	// past the last one lands on the last, not on an empty extra page.
+	page = GetTriggerPage(20, 10, 2);
+	CHECK_EQ(page.index, 1);
+	CHECK_EQ(page.first, 10);
+	CHECK_EQ(page.end, 20);
+	CHECK_EQ(page.atEnd, true);
+}
+
+// --- Trigger runtime store ------------------------------------------------
+
+static void TestTriggerRuntimeStore()
+{
+	// The key and the value types are free: the store is a template.
+	TriggerRuntimeStore<int, std::string> store(2);
+
+	// A first use creates the entry, a read of an untracked key does not.
+	CHECK_EQ(store.Count(), (size_t)0);
+	store.Get(1) = "one";
+	CHECK_EQ(store.Count(), (size_t)1);
+	CHECK_EQ(*store.Find(1), std::string("one"));
+	CHECK_EQ(store.Find(2) == nullptr, true);
+	CHECK_EQ(store.Count(), (size_t)1);
+
+	// Taking the data of a destroyed trigger empties its entry.
+	std::string data;
+	CHECK_EQ(store.Take(1, data), true);
+	CHECK_EQ(data, std::string("one"));
+	CHECK_EQ(store.Count(), (size_t)0);
+
+	// Taking a key that was never tracked is safe and changes nothing.
+	std::string untouched = "keep";
+	CHECK_EQ(store.Take(2, untouched), false);
+	CHECK_EQ(untouched, std::string("keep"));
+
+	// The destroyed list keeps the newest entries, up to the cap.
+	TriggerRuntimeStore<int, std::string> capped(2);
+	capped.PushDestroyed("a");
+	capped.PushDestroyed("b");
+	capped.PushDestroyed("c");
+	CHECK_EQ(capped.Destroyed().size(), (size_t)2);
+	CHECK_EQ(capped.Destroyed()[0], std::string("b"));
+	CHECK_EQ(capped.Destroyed()[1], std::string("c"));
+
+	// A full round trip: track, destroy, then read the destroyed data.
+	TriggerRuntimeStore<int, std::string> roundTrip(8);
+	roundTrip.Get(5) = "five";
+	std::string moved;
+	CHECK_EQ(roundTrip.Take(5, moved), true);
+	roundTrip.PushDestroyed(std::move(moved));
+	CHECK_EQ(roundTrip.Count(), (size_t)0);
+	CHECK_EQ(roundTrip.Destroyed().size(), (size_t)1);
+	CHECK_EQ(roundTrip.Destroyed()[0], std::string("five"));
+
+	// Clear drops both the live entries and the destroyed list.
+	roundTrip.Get(7) = "seven";
+	roundTrip.Clear();
+	CHECK_EQ(roundTrip.Count(), (size_t)0);
+	CHECK_EQ(roundTrip.Destroyed().size(), (size_t)0);
+}
+
 // --- Trigger list text ordering -------------------------------------------
 
 static void TestTriggerTextSort()
@@ -218,6 +351,9 @@ int main()
 	TestPresetParsing();
 	TestRgb565();
 	TestSearchFilter();
+	TestAppendFormat();
+	TestTriggerPage();
+	TestTriggerRuntimeStore();
 	TestTriggerTextSort();
 
 	std::printf("%d checks, %d failures\n", gChecks, gFailures);

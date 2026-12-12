@@ -12,6 +12,8 @@
 #include <HouseClass.h>
 #include "GeneralUtils.h"
 #include "Rules.h"
+#include "TextFormat.h"
+#include "TriggerRuntimeStore.h"
 #include "command.h"
 #include <map>
 #include <bit>
@@ -20,6 +22,7 @@
 #include <string_view>
 #include <cwchar>
 #include <algorithm>
+#include <array>
 #include <vector>
 #include <utility>
 #include <cstdarg>
@@ -187,8 +190,7 @@ extern RectangleStruct AITriggerDebugPageDown;
 extern RectangleStruct AITriggerDebugHouseLeft;
 
 // --- Trigger sorting and extension storage ---
-extern std::vector<TriggerClassExt> DestroyedTriggers;
-extern std::map<TriggerClass*, TriggerClassExt> TriggerExtMap;
+extern TriggerRuntimeStore<TriggerClass*, TriggerClassExt> TriggerStore;
 
 // ============================================================================
 // TriggerListEntry - One row of the Trigger Debug list
@@ -227,8 +229,8 @@ struct TriggerListEntry {
 		if (!IsActive())
 			return destroyed.LastExecutedFrame;
 
-		auto it = TriggerExtMap.find(pTrigger);
-		return it != TriggerExtMap.end() ? it->second.LastExecutedFrame : -1;
+		const auto* pExt = TriggerStore.Find(pTrigger);
+		return pExt ? pExt->LastExecutedFrame : -1;
 	}
 
 	/// Frame when the trigger was destroyed, or -1 if it is still alive.
@@ -283,14 +285,30 @@ inline int DrawTextButton(const wchar_t* text, int x, int y, int color, Rectangl
 	return rect.X + rect.Width;
 }
 
+/// Converts a narrow string (ANSI codepage) into a wide buffer, reusing the
+/// storage the buffer already has.
+inline void ToWide(const char* str, std::wstring& out)
+{
+	out.clear();
+	if (!str || !*str)
+		return;
+
+	// The count includes the terminating null, so make room for it, write the
+	// text, then drop the null from the size.
+	const int len = MultiByteToWideChar(CP_ACP, 0, str, -1, nullptr, 0);
+	if (len <= 1)
+		return;
+
+	out.resize(len);
+	MultiByteToWideChar(CP_ACP, 0, str, -1, out.data(), len);
+	out.resize(len - 1);
+}
+
 /// Converts a narrow string (ANSI codepage) to a wide string.
 inline std::wstring A2W(const char* str)
 {
-	if (!str || !*str) return {};
-	int len = MultiByteToWideChar(CP_ACP, 0, str, -1, nullptr, 0);
-	if (len <= 0) return {};
-	std::wstring result(len - 1, L'\0');
-	MultiByteToWideChar(CP_ACP, 0, str, -1, &result[0], len);
+	std::wstring result;
+	ToWide(str, result);
 	return result;
 }
 
@@ -300,31 +318,13 @@ inline void LogGame(const char* pFormat, ...)
 	JMP_STD(0x4068E0);
 }
 
-/// Formats a message into a string. Shared by Format and Log.
-inline std::string FormatV(const char* pFormat, va_list args)
-{
-	char buf[0x1000];
-	buf[0] = '\0';
-	vsnprintf(buf, sizeof(buf), pFormat, args);
-	return buf;
-}
-
-/// Returns a formatted string.
-inline std::string Format(const char* pFormat, ...)
-{
-	va_list args;
-	va_start(args, pFormat);
-	std::string text = FormatV(pFormat, args);
-	va_end(args);
-	return text;
-}
-
 /// Formats and writes a message to the game log.
 inline void Log(const char* pFormat, ...)
 {
+	std::string text;
 	va_list args;
 	va_start(args, pFormat);
-	std::string text = FormatV(pFormat, args);
+	AppendFormatV(text, pFormat, args);
 	va_end(args);
 	LogGame("%s", text.c_str());
 }
@@ -344,7 +344,6 @@ inline void Message(const wchar_t* pFormat, ...)
 // Forward Declarations
 // ============================================================================
 
-void GetEventList(TEventClass* pEvent, std::vector<int>& List);
 void GetEventCount(TEventClass* pEvent, int& count);
 void SortTriggerArray(TriggerSort sortType);
 const char* GetMissionName(int mID);

@@ -20,9 +20,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Crash on buildings without an owner** — the `power` and `money` fields now check `Owner` before reading `PowerOutput`, `PowerDrain` and `Available_Money()`.
 - **Empty preset showed nothing** — an empty entry in `[ObjectInfoDisplayLists]` now shows all fields, as the README and the INI comments state.
 - **Sort by ID and by name compared addresses** — `Name` and `ID` are `char` arrays, so the old accessors returned `char*` and the sort compared memory addresses instead of text. Both keys now compare the strings, so the order is alphabetical.
+- **Crash risk when an untracked trigger was destroyed** — `TriggerClass_Destroy` called `TriggerExtMap.erase` with `end()` when the trigger had no entry yet. Erasing `end()` is undefined behaviour and trips the debug iterator checks. The entry is now erased only when it exists.
+- **Drawing the list added entries to the trigger map** — the row code read the runtime data with `TriggerExtMap[...]`, and `operator[]` inserts. Every drawn trigger left an entry it never earned. The read now uses `find` and falls back to the default values when the trigger is untracked.
 
 ### Code Quality
 - **Trigger Debug list rebuilt on safe data** — `TriggerListEntry` (was `ComparableTrigger`) holds the engine's trigger pointer plus a copy of a destroyed trigger's data. It no longer stores a pointer to an element of a list, so a later `push_back` cannot leave it dangling. The two staging vectors `SortedTriggerArray` and `SortedDestroyedTriggers` are gone. One list is now built and filtered in one pass, which removes two full copies of the trigger data per rebuild.
+- **Trigger runtime data in one store** — `TriggerRuntimeStore` in `src/TriggerRuntimeStore.h` replaces the `TriggerExtMap` map and the `DestroyedTriggers` list with one object that owns both and keeps the expired cap. The header has no YRpp dependency, so `TestTriggerRuntimeStore` now covers entry creation, taking the data on destroy without an `end()` erase, the cap and `Clear`.
+- **Trigger Debug paging in one helper** — `GetTriggerPage` in `src/TriggerPaging.h` clamps `CurrentPage`, works out the last page, the rows of the page and the last-page flag. The draw loop takes its bounds from that result instead of computing them again. The header has no YRpp dependency, so `TestTriggerPage` covers both clamps, an empty list, a short page and an exact multiple of the page size.
+
+### Performance
+- **Detailed trigger rows no longer allocate per frame** — the condition list is collected in a stack array instead of a `std::vector` per row, `AppendFormat` writes each field into the row string through a stack buffer instead of building a temporary string, and the row text and its wide copy are reused between rows. The visible text is the same.
+
+### Testing & CI
+- **AddressSanitizer job** — a third CI job builds Debug with `/fsanitize=address` and runs the tests under it, so memory errors fail the build instead of waiting for a crash in the game. The step takes the runtime DLL from the toolset MSBuild reports, so the runtime always matches the compiler that built the exe.
+- **Engine-free tests for the newer helpers** — the test project now covers `AppendFormat` (`src/TextFormat.h`), the paging rules (`src/TriggerPaging.h`) and the trigger runtime store (`src/TriggerRuntimeStore.h`): 103 checks. Each helper sits in a header without the engine so the tests can include it.
 
 ## [0.0.4.0] - 2026-09-02
 

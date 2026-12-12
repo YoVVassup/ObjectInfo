@@ -22,6 +22,9 @@
   <ItemGroup>
     <ClInclude Include="src\Common.h" />
     <ClInclude Include="src\TriggerListSort.h" />
+    <ClInclude Include="src\TextFormat.h" />
+    <ClInclude Include="src\TriggerRuntimeStore.h" />
+    <ClInclude Include="src\TriggerPaging.h" />
     <ClInclude Include="src\Rules.h" />
     <ClInclude Include="src\command.h" />
     <ClInclude Include="src\GeneralUtils.h" />
