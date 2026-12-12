@@ -117,6 +117,25 @@ declares the hotkey commands.
 - [ ] Leave the panel open for about five minutes with many triggers. No crash,
       no growing memory in Task Manager, no input lag.
 
+## AI trigger panel
+
+- [ ] The **AI Trigger Debug Mode** hotkey opens the panel. Press it again:
+      the panel closes.
+- [ ] A click on the house name in the header switches to the next house. The
+      name and the rows below change with it. The last house goes back to
+      `< All AI Houses >`.
+- [ ] Pick another house on page 2 of a list with more than one page: the new
+      list starts at page 1.
+- [ ] A selected house leaves the game (it is defeated during play): the panel
+      goes back to `< All AI Houses >`, keeps the page it was on, and stays
+      inside the new list when that list is shorter.
+- [ ] A click on `Page Down` moves one page down. On the last page it goes back
+      to page 1.
+- [ ] A click on `Page Up` moves one page up. On page 1 it goes to the last
+      page.
+- [ ] The counter reads `Page <n>/<total>`. The total matches the pages the
+      list has, and the rows drawn match the page number.
+
 ## Log
 
 - [ ] **Dump Trigger Info** writes every trigger to `debug.log`.
