@@ -64,9 +64,18 @@ jobs:
       - name: Run tests under AddressSanitizer
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -products * -property installationPath
-          $asan = Get-ChildItem "$vsPath\VC\Tools\MSVC\*\bin\Hostx64\x86\clang_rt.asan_dynamic-i386.dll" |
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath |
             Select-Object -First 1
-          Copy-Item $asan.FullName .\Debug\
-          .\Debug\ObjectInfoTests.exe
+          Write-Host "Visual Studio: $vsPath"
+          $asan = Get-ChildItem -Path "$vsPath\VC\Tools\MSVC\*\bin\Hostx64\x86\clang_rt.asan_dynamic-i386.dll" |
+            Select-Object -First 1
+          if (-not $asan)
+          {
+            throw "The ASan runtime DLL is not under $vsPath"
+          }
+          Write-Host "ASan runtime: $($asan.FullName)"
+          Copy-Item -Path $asan.FullName -Destination .\Debug\
+          & .\Debug\ObjectInfoTests.exe
+          exit $LASTEXITCODE
