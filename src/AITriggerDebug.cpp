@@ -2,6 +2,8 @@
 #include "AITriggerListFilter.h"
 #include "DisplayValues.h"
 #include "AITriggerRules.h"
+#include "AITriggerRowText.h"
+#include "RulesClass.h"
 #include "TriggerPaging.h"
 #include <WWMouseClass.h>
 
@@ -182,20 +184,75 @@ static HouseClass* FindCivilianHouse()
 	return nullptr;
 }
 
-static bool IsConditionMetForHouse(AITriggerTypeClass* pTrigger, HouseClass* pHouse)
+// One place for the filter facts, so the eligibility check and the detailed
+// view cannot drift apart. The minimum base defense count comes from the rules
+// for this house's AI difficulty (hard -> easy, like the rules list).
+struct AiTriggerFilterContext
 {
-	HouseClass* pTargetHouse = nullptr;
-	switch (AiConditionInfoFor((int)pTrigger->ConditionType).target)
+	int minimumBaseDefenseTeams = 0;
+	AiTriggerFilterFacts facts{};
+};
+
+static AiTriggerFilterContext MakeAiTriggerFilterContext(AITriggerTypeClass* pTrigger, HouseClass* pHouse)
+{
+	AiTriggerFilterContext context;
+
+	if (pHouse && RulesClass::Instance)
 	{
-	case AiConditionTarget::None:    return true;
+		const int aiDifficulty = (int)pHouse->AIDifficulty;
+		const auto& minimums = RulesClass::Instance->MinimumAIDefensiveTeams;
+		if (aiDifficulty >= 0 && aiDifficulty < (int)minimums.Count)
+			context.minimumBaseDefenseTeams = minimums[aiDifficulty];
+	}
+
+	if (pTrigger && pHouse)
+	{
+		context.facts = {
+			.isEnabled = pTrigger->IsEnabled,
+			.weightCurrent = pTrigger->Weight_Current,
+			.isGlobal = pTrigger->IsGlobal != 0,
+			.ignoreGlobalAITriggers = ScenarioClass::Instance && ScenarioClass::Instance->IgnoreGlobalAITriggers,
+			.nonCampaignMode = !SessionClass::IsCampaign(),
+			.isForSkirmish = pTrigger->IsForSkirmish != 0,
+			.isBaseDefense = pTrigger->IsForBaseDefense != 0,
+			.baseDefenseTeamCount = pHouse->BaseDefenseTeamCount,
+			.minimumBaseDefenseTeamCount = context.minimumBaseDefenseTeams };
+	}
+
+	return context;
+}
+
+static bool IsTriggerEligibleForHouse(AITriggerTypeClass* pTrigger, HouseClass* pHouse)
+{
+	if (!pTrigger || !pHouse)
+		return false;
+
+	// The target house follows the condition. A pool condition has no target;
+	// the engine still applies the owner, side, tech level and difficulty
+	// filters before it returns true.
+	const AiConditionInfo condition = AiConditionInfoFor((int)pTrigger->ConditionType);
+	HouseClass* pTargetHouse = nullptr;
+	switch (condition.target)
+	{
+	case AiConditionTarget::None:    pTargetHouse = nullptr; break;
 	case AiConditionTarget::Enemy:   pTargetHouse = FindEnemyHouse(pHouse); break;
 	case AiConditionTarget::Self:    pTargetHouse = pHouse; break;
 	case AiConditionTarget::Neutral: pTargetHouse = FindCivilianHouse(); break;
 	default:                         return false;
 	}
 
-	// A condition without its house is not met.
-	return pTargetHouse && pTrigger->ConditionMet(pHouse, pTargetHouse, false);
+	// Conditions that need a house are not met when that house is missing.
+	if (condition.target != AiConditionTarget::None && !pTargetHouse)
+		return false;
+
+	const AiTriggerFilterContext filterContext = MakeAiTriggerFilterContext(pTrigger, pHouse);
+	if (!pTrigger->ConditionMet(pHouse, pTargetHouse, false))
+		return false;
+
+	if (!AiTriggerPassesFilters(filterContext.facts))
+		return false;
+
+	return true;
 }
 
 static bool IsTriggerRelevantForHouse(AITriggerTypeClass* pTrigger, HouseClass* pHouse)
@@ -471,19 +528,19 @@ void DrawAITriggerDebug()
 		if (displayY + TEXT_LINE_HEIGHT >= h - BOTTOM_MARGIN)
 			break;
 
-		bool conditionMetAny = false;
+		bool eligibleAny = false;
 		if (AITriggerDebugSelectedHouse >= 0)
 		{
 			if (AITriggerDebugSelectedHouse < (int)aiHouses.size())
-				conditionMetAny = IsConditionMetForHouse(pTrigger, aiHouses[AITriggerDebugSelectedHouse]);
+				eligibleAny = IsTriggerEligibleForHouse(pTrigger, aiHouses[AITriggerDebugSelectedHouse]);
 		}
 		else
 		{
 			for (auto pHouse : aiHouses)
 			{
-				if (IsConditionMetForHouse(pTrigger, pHouse))
+				if (IsTriggerEligibleForHouse(pTrigger, pHouse))
 				{
-					conditionMetAny = true;
+					eligibleAny = true;
 					break;
 				}
 			}
@@ -496,7 +553,7 @@ void DrawAITriggerDebug()
 			color = COLOR_TRIGGER_DESTROYED;
 			statusIcon = "x";
 		}
-		else if (conditionMetAny)
+		else if (eligibleAny)
 		{
 			color = COLOR_TRIGGER_ENABLED;
 			statusIcon = "+";
@@ -541,13 +598,8 @@ void DrawAITriggerDebug()
 		int compVal = pTrigger->Conditions[0].ComparatorOperand;
 		const char* objName = pTrigger->ConditionObject ? pTrigger->ConditionObject->get_ID() : nullptr;
 
-		std::string condStr;
-		if (objName)
-			condStr = Format("%s %s%d [%s]", condName, compOp, compVal, objName);
-		else if (compVal != 0 || pTrigger->Conditions[0].ComparatorType != AITriggerConditionComparatorType::Equal)
-			condStr = Format("%s %s%d", condName, compOp, compVal);
-		else
-			condStr = Format("%s", condName);
+		const bool hasComparator = compVal != 0 || pTrigger->Conditions[0].ComparatorType != AITriggerConditionComparatorType::Equal;
+		std::string condStr = FormatAiTriggerCondition(condName, compOp, compVal, objName, hasComparator);
 		DrawTextInColumn(A2W(condStr.c_str()).c_str(), colX + 2, displayY, COL_CONDITION - 4, color, true);
 		colX += COL_CONDITION;
 
@@ -625,9 +677,30 @@ void HandleAITriggerDebugClick()
 				detail += Format(", Team2: %s", pTrigger->Team2->get_ID());
 			detail += "\n";
 			detail += Format("Executed: %d, Completed: %d\n", pTrigger->TimesExecuted, pTrigger->TimesCompleted);
-			detail += Format("Difficulty: Easy=%d Normal=%d Hard=%d, Skirmish=%d, Global=%d\n",
+			detail += Format("Difficulty: Easy=%d Normal=%d Hard=%d, Skirmish=%d, Global=%d, BaseDefense=%d\n",
 				pTrigger->Enabled_Easy, pTrigger->Enabled_Normal, pTrigger->Enabled_Hard,
-				pTrigger->IsForSkirmish, pTrigger->IsGlobal);
+				pTrigger->IsForSkirmish, pTrigger->IsGlobal, pTrigger->IsForBaseDefense);
+
+			// Show why the trigger passes or fails the filters the panel can check.
+			// The selected house is used when there is one; otherwise the first AI
+			// house stands in, so the line still names a concrete reason.
+			std::vector<HouseClass*> aiHouses;
+			GetAIHouses(aiHouses);
+			HouseClass* pDetailHouse = nullptr;
+			if (AITriggerDebugSelectedHouse >= 0 && AITriggerDebugSelectedHouse < (int)aiHouses.size())
+				pDetailHouse = aiHouses[AITriggerDebugSelectedHouse];
+			else if (!aiHouses.empty())
+				pDetailHouse = aiHouses.front();
+			if (pDetailHouse)
+			{
+				const AiTriggerFilterContext detailContext = MakeAiTriggerFilterContext(pTrigger, pDetailHouse);
+				detail += Format("Filters: %s (weight=%.0f, global=%s, skirmish=%s, baseDefense=%d/%d)\n",
+					AiTriggerPassesFilters(detailContext.facts) ? "pass" : "fail",
+					pTrigger->Weight_Current,
+					(detailContext.facts.isGlobal && detailContext.facts.ignoreGlobalAITriggers) ? "ignored" : "ok",
+					(detailContext.facts.nonCampaignMode && !detailContext.facts.isForSkirmish) ? "missing" : "ok",
+					detailContext.facts.baseDefenseTeamCount, detailContext.minimumBaseDefenseTeams);
+			}
 			detail += "Numpad +/-: weight +/-1, Ctrl: x10, Shift: /10";
 
 			Message(L"%s", A2W(detail.c_str()).c_str());

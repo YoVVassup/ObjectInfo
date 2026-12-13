@@ -4,6 +4,17 @@ All notable changes to the ObjectInfo project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Changed
+- **AI trigger filters follow the game modes** — a trigger with `IsForSkirmish = 0` now fails in every non-campaign mode (skirmish, LAN and Internet), not only in skirmish. The filter fact was renamed from `skirmishMode` to `nonCampaignMode` to match that rule.
+- **Base defense filter uses the rules minimum** — instead of asking whether the house has any base defense team, the panel reads `MinimumAIDefensiveTeams` for the house's AI difficulty (`HouseClass::AIDifficulty`, whose order is hard -> easy like the rules list) and compares the house's `BaseDefenseTeamCount` to it. The detailed view now prints the team count and that minimum.
+- **Detailed view names the filter result** — clicking a trigger prints whether its engine-free filters pass or fail, with the weight, global, skirmish and base-defense reasons.
+
+### Tests
+- Engine-free AI trigger filter tests now cover the non-campaign rule and a minimum base defense count of zero. Test count: 822 checks, 0 failures.
+Added clang-tidy static analysis step and fixed its warning.
+
 ## [0.0.4.1] - 2026-12-12
 
 ### Added
@@ -16,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Trigger Debug sort by ID and by name ignores case** — mixed-case IDs now form one alphabetical list. Texts that differ only in case fall back to the plain character order, so the order stays stable between rebuilds.
 
 ### Bug Fixes
+- **AI trigger condition names followed the game** — condition 0 is now "Enemy Owns" and condition 1 is "Owner Owns", matching the ModEnc/AITriggerTypes order; the target house for each condition is unchanged.
 - **Null-safety guards in the overlay and trigger list** — `TriggerDebug.cpp` skips destroyed triggers without a type, `DisplayTemplates.h` returns early when the type is null, and `ObjectInfoOverlay.cpp` returns early when the building type is null.
 - **Display list index guard** — `ObjectInfoDisplay::GetList` clamps an out-of-range index to the first preset.
 - **YRpp submodule updated** — the submodule now points at `8ed2735` (Update PlanningTokenClass.h). That header renamed `ScrollClass::unknown_byte_554A` to `IsMouseDown` at the same offset `0x555A`, so `src/TriggerDebug.cpp` uses the new name in `ScrollClass_MouseUpdate_SkipMouseLongPress`. The build stays warning-free.
@@ -58,7 +70,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Testing & CI
 - **AddressSanitizer job** — a third CI job builds Debug with `/fsanitize=address` and runs the tests under it, so memory errors fail the build instead of waiting for a crash in the game. The step takes the runtime DLL from the toolset MSBuild reports, so the runtime always matches the compiler that built the exe.
 - **Sanitizer job proves it stops a real error** — a green test run alone did not show that AddressSanitizer works. `ObjectInfoTests.exe --asan-probe` now writes one element past a four element heap buffer on purpose, as the only error in that run. The code exists only when `__SANITIZE_ADDRESS__` is set, so every other build skips it. A new CI step runs the probe and expects two things: a non-zero exit code and an `AddressSanitizer` report in the log. The job fails if the probe passes or prints no report.
-- **Engine-free tests for the newer helpers** — the test project now covers `AppendFormat` (`src/TextFormat.h`), the paging rules (`src/TriggerPaging.h`) and the trigger runtime store (`src/TriggerRuntimeStore.h`): 273 checks. Each helper sits in a header without the engine so the tests can include it.
+- **Engine-free tests for the newer helpers** — the test project now covers `AppendFormat` (`src/TextFormat.h`), the paging rules (`src/TriggerPaging.h`), the trigger runtime store (`src/TriggerRuntimeStore.h`) and the AI trigger filters (`src/AITriggerRules.h`): 285 checks. Each helper sits in a header without the engine so the tests can include it.
 
 ## [0.0.4.0] - 2026-09-02
 

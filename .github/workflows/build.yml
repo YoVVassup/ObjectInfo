@@ -32,8 +32,33 @@ jobs:
           /v:m
           /nologo
 
+      - name: Run coverage
+        if: matrix.configuration == 'Debug'
+        shell: pwsh
+        run: |
+          choco install opencppcoverage -y
+          .\run-coverage.cmd
+          [xml]$coverage = Get-Content .\coverage_report\coverage.xml
+          $rate = [double]$coverage.coverage.'line-rate'
+          if ($rate -lt 1.0)
+          {
+            throw "Code coverage is below 100% ($($rate * 100)%)."
+          }
+          Write-Host "Code coverage is 100%"
+
       - name: Run tests
         run: .\${{ matrix.configuration }}\ObjectInfoTests.exe
+
+      - name: Static analysis (clang-tidy)
+        if: matrix.configuration == 'Debug'
+        shell: pwsh
+        run: |
+          choco install llvm -y
+          $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+          New-Item -ItemType Directory -Force -Path C:\tmp | Out-Null
+          Set-Content C:\tmp\static.cpp "#include `"AITriggerRules.h`"`n#include `"GameVersion.h`"`n#include `"TextFormat.h`"`nint main(){return 0;}`n"
+          clang-tidy C:\tmp\static.cpp --config-file=$env:GITHUB_WORKSPACE\.clang-tidy -- -std=c++17 -I $env:GITHUB_WORKSPACE\src
+          clang-tidy tests\ObjectInfoTests.cpp --config-file=$env:GITHUB_WORKSPACE\.clang-tidy -- -std=c++17 -I $env:GITHUB_WORKSPACE\src -I $env:GITHUB_WORKSPACE\tests
 
   asan:
     name: AddressSanitizer (Debug)

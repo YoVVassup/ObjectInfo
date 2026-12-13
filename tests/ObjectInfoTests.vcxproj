@@ -22,6 +22,8 @@
     <ClInclude Include="..\src\TriggerPaging.h" />
     <ClInclude Include="..\src\TriggerRowText.h" />
     <ClInclude Include="..\src\AITriggerRules.h" />
+    <ClInclude Include="..\src\AITriggerRowText.h" />
+    <ClInclude Include="..\src\GameVersion.h" />
     <ClInclude Include="..\src\AITriggerListFilter.h" />
     <ClInclude Include="..\src\DisplayValues.h" />
     <ClInclude Include="..\src\StringRules.h" />

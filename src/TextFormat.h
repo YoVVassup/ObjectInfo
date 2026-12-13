@@ -26,7 +26,9 @@ inline void AppendFormatV(std::string& out, const char* pFormat, va_list args)
 	va_copy(size, args);
 	const int written = std::vsnprintf(buf, _countof(buf), pFormat, size);
 	va_end(size);
-	if (written < 0)
+	// A non-positive result means there is nothing to append: either an
+	// encoding error or an empty result.
+	if (written <= 0)
 		return;
 	if ((std::size_t)written < _countof(buf))
 	{
@@ -49,14 +51,14 @@ inline void AppendFormatVW(std::wstring& out, const wchar_t* pFormat, va_list ar
 	va_copy(size, args);
 	const int written = _vsnwprintf_s(buf, _countof(buf), _TRUNCATE, pFormat, size);
 	va_end(size);
-	if (written >= 0)
+	if (written > 0)
 	{
 		out.append(buf, (std::size_t)written);
 		return;
 	}
 
 	// _TRUNCATE gives -1 when the text did not fit. Measure it exactly and write
-	// it whole; -1 for an unreadable format ends here too.
+	// it whole; a non-positive result means there is nothing to append.
 	const int needed = _vscwprintf(pFormat, args);
 	if (needed <= 0)
 		return;

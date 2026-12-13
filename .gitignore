@@ -23,6 +23,7 @@ Debug
 *.exp
 *.lib
 IntDir
+coverage_report
 
 # Local-only debug hooks (never published)
 /src/LocalDebugHooks.cpp

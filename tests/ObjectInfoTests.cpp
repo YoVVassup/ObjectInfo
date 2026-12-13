@@ -17,6 +17,8 @@
 #include "TriggerListSort.h"
 #include "AITriggerListFilter.h"
 #include "AITriggerRules.h"
+#include "AITriggerRowText.h"
+#include "GameVersion.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -272,6 +274,16 @@ static void TestAppendFormat()
 	CHECK_EQ(empty, std::string(""));
 	AppendFormat(empty, "%s", "solo");
 	CHECK_EQ(empty, std::string("solo"));
+
+	// Empty formats take the early-return path.
+	CHECK_EQ(Format(""), std::string(""));
+	CHECK_EQ(FormatW(L""), std::wstring(L""));
+
+	// Text longer than the stack buffer is written whole, not cut.
+	const std::string longText(5000, 'x');
+	CHECK_EQ(Format("%s", longText.c_str()), longText);
+
+
 }
 
 // --- Trigger debug paging -------------------------------------------------
@@ -352,6 +364,24 @@ static void TestTriggerRowText()
 	row.enabled = false;
 	BuildTriggerRowText(row, true, text);
 	CHECK_EQ(text, std::string("AAAA (Bravo), Frame Left(s): 180(12s) (Modified), Last Executed Frame(s): 30(2s), Execute Count: 6"));
+
+	// A null event list shows no conditions even when enabled.
+	row.enabled = true;
+	row.pOccuredEvents = nullptr;
+	BuildTriggerRowText(row, true, text);
+	CHECK_EQ(text, std::string("AAAA (Bravo), Frame Left(s): 180(12s) (Modified), Last Executed Frame(s): 30(2s), Execute Count: 6"));
+
+	// Empty ID and name do not crash.
+	TriggerRow empty;
+	empty.id = "";
+	empty.name = "";
+	BuildTriggerRowText(empty, false, text);
+	CHECK_EQ(text, std::string(" ()"));
+
+	// Frame conversion rounds down.
+	CHECK_EQ(FramesToSeconds(0), 0);
+	CHECK_EQ(FramesToSeconds(14), 0);
+	CHECK_EQ(FramesToSeconds(15), 1);
 
 	// A row with no tracked data shows only the base text in detailed mode.
 	TriggerRow untouched;
@@ -460,6 +490,23 @@ static void TestLongText()
 
 	// A short text still goes through the same path.
 	CHECK_EQ(Format("%d-%s", 7, "seven"), std::string("7-seven"));
+}
+
+static void TestFormatFuzz()
+{
+	// Repeated formatting of varied sizes must not crash or lose delimiters.
+	for (int i = 0; i < 256; ++i)
+	{
+		const std::string value((std::size_t)(i % 64), (char)('a' + (i % 26)));
+		const std::string result = Format("[%s:%d]", value.c_str(), i);
+		CHECK_EQ(result.front(), '[');
+		CHECK_EQ(result.back(), ']');
+	}
+
+	std::string appended;
+	for (int i = 0; i < 100; ++i)
+		AppendFormat(appended, "%d,", i);
+	CHECK_EQ(appended.back(), ',');
 }
 
 static void TestTriggerRuntimeStore()
@@ -610,16 +657,47 @@ static void TestDisplayListIndexGuard()
 	// In-range index still selects its preset.
 	ObjectInfoDisplay::DisplayListIndex = 1;
 	CHECK_EQ(ObjectInfoDisplay::GetList(), (std::vector<std::string>{ "b" }));
+
+	// No presets: the empty sentinel list is returned.
+	ObjectInfoDisplay::DisplayLists.clear();
+	CHECK_EQ(ObjectInfoDisplay::GetList(), (std::vector<std::string>{ "NONEALL" }));
 }
 
 // --- AI trigger names and owner rule --------------------------------------
+
+static void TestAiTriggerConditionText()
+{
+	CHECK_EQ(FormatAiTriggerCondition("Enemy Owns", ">", 5, "GAPOWR", false), std::string("Enemy Owns >5 [GAPOWR]"));
+	CHECK_EQ(FormatAiTriggerCondition("Enemy Owns", ">", 5, nullptr, true), std::string("Enemy Owns >5"));
+	CHECK_EQ(FormatAiTriggerCondition("Pool", "=", 0, nullptr, false), std::string("Pool"));
+}
+
+static void TestAiTriggerDebugOutput()
+{
+	// Golden text for the AI trigger condition column.
+	CHECK_EQ(std::string(AiConditionInfoFor(-1).name), std::string("Pool"));
+	CHECK_EQ(std::string(AiConditionInfoFor(0).name), std::string("Enemy Owns"));
+	CHECK_EQ(std::string(AiConditionInfoFor(1).name), std::string("Owner Owns"));
+	CHECK_EQ(std::string(AiConditionInfoFor(2).name), std::string("Enemy Y.Pwr"));
+	CHECK_EQ(std::string(AiConditionInfoFor(3).name), std::string("Enemy R.Pwr"));
+	CHECK_EQ(std::string(AiConditionInfoFor(4).name), std::string("Enemy Cash>"));
+	CHECK_EQ(std::string(AiConditionInfoFor(5).name), std::string("Iron Charged"));
+	CHECK_EQ(std::string(AiConditionInfoFor(6).name), std::string("Chrono Charged"));
+	CHECK_EQ(std::string(AiConditionInfoFor(7).name), std::string("Neutral Owns"));
+}
+
+static void TestGameVersion()
+{
+	CHECK_EQ(IsSupportedGameTimestamp(0x3BDF544Eu), true);
+	CHECK_EQ(IsSupportedGameTimestamp(0u), false);
+}
 
 static void TestAiTriggerRules()
 {
 	// Every condition has its panel name, and a pool condition is -1.
 	CHECK_EQ(std::string(AiConditionInfoFor(-1).name), std::string("Pool"));
-	CHECK_EQ(std::string(AiConditionInfoFor(0).name), std::string("AI Owns"));
-	CHECK_EQ(std::string(AiConditionInfoFor(1).name), std::string("Enemy Owns"));
+	CHECK_EQ(std::string(AiConditionInfoFor(0).name), std::string("Enemy Owns"));
+	CHECK_EQ(std::string(AiConditionInfoFor(1).name), std::string("Owner Owns"));
 	CHECK_EQ(std::string(AiConditionInfoFor(2).name), std::string("Enemy Y.Pwr"));
 	CHECK_EQ(std::string(AiConditionInfoFor(3).name), std::string("Enemy R.Pwr"));
 	CHECK_EQ(std::string(AiConditionInfoFor(4).name), std::string("Enemy Cash>"));
@@ -798,6 +876,24 @@ static void TestAiTriggerRules()
 	CHECK_EQ(AiTriggerMatchesHouse(2, false, 0, 0), true);
 	CHECK_EQ(AiTriggerMatchesHouse(2, false, 2, 1), true);
 	CHECK_EQ(AiTriggerMatchesHouse(2, false, 2, 0), false);
+
+	// The panel's own filters: a disabled trigger, a zero or negative weight,
+	// a global trigger under an ignore-globals scenario, a skirmish-only
+	// trigger in a campaign, and a base-defense trigger without base defense
+	// all fail. The default facts pass.
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0 }), true);
+	CHECK_EQ(AiTriggerPassesFilters({ .isEnabled = false, .weightCurrent = 1.0 }), false);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 0.0 }), false);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = -1.0 }), false);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .isGlobal = true, .ignoreGlobalAITriggers = true }), false);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .isGlobal = true, .ignoreGlobalAITriggers = false }), true);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .nonCampaignMode = true, .isForSkirmish = false }), false);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .nonCampaignMode = true, .isForSkirmish = true }), true);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .nonCampaignMode = false, .isForSkirmish = false }), true);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .isBaseDefense = true, .baseDefenseTeamCount = 0, .minimumBaseDefenseTeamCount = 1 }), false);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .isBaseDefense = true, .baseDefenseTeamCount = 1, .minimumBaseDefenseTeamCount = 1 }), true);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .isBaseDefense = true, .baseDefenseTeamCount = 0, .minimumBaseDefenseTeamCount = 0 }), true);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .isBaseDefense = false, .baseDefenseTeamCount = 0 }), true);
 }
 
 // --- Sanitizer probe ------------------------------------------------------
@@ -832,6 +928,8 @@ int main()
 		return RunAsanProbe();
 #endif
 
+	try
+	{
 	TestIsUsableString();
 	TestDisplayValues();
 	TestCanDisplay();
@@ -843,11 +941,21 @@ int main()
 	TestTriggerRowText();
 	TestTriggerRuntimeStore();
 	TestLongText();
+	TestFormatFuzz();
 	TestTransferDestroyedTrigger();
 	TestTriggerTextSort();
+	TestGameVersion();
+	TestAiTriggerConditionText();
+	TestAiTriggerDebugOutput();
 	TestAiTriggerRules();
 	TestCanDisplayNullGuard();
 	TestDisplayListIndexGuard();
+	}
+	catch (...)
+	{
+		std::printf("Unhandled exception\n");
+		return 1;
+	}
 
 	std::printf("%d checks, %d failures\n", gChecks, gFailures);
 	return gFailures == 0 ? 0 : 1;
