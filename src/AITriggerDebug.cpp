@@ -145,7 +145,7 @@ static HouseClass* FindEnemyHouse(HouseClass* pHouse)
 		if (facts.observer)
 			continue;
 
-		facts.multiplayPassive = pOther->Type->MultiplayPassive;
+		facts.multiplayPassive = pOther->Type && pOther->Type->MultiplayPassive;
 		if (facts.multiplayPassive)
 			continue;
 
@@ -246,8 +246,12 @@ static bool IsTriggerEligibleForHouse(AITriggerTypeClass* pTrigger, HouseClass* 
 		return false;
 
 	const AiTriggerFilterContext filterContext = MakeAiTriggerFilterContext(pTrigger, pHouse);
-	if (!pTrigger->ConditionMet(pHouse, pTargetHouse, false))
-		return false;
+
+	if (condition.target != AiConditionTarget::None)
+	{
+		if (!pTargetHouse || !pTrigger->ConditionMet(pHouse, pTargetHouse, false))
+			return false;
+	}
 
 	if (!AiTriggerPassesFilters(filterContext.facts))
 		return false;
@@ -441,8 +445,8 @@ void DrawAITriggerDebug()
 		if (AITriggerDebugSelectedHouse < (int)aiHouses.size())
 		{
 			auto pHouse = aiHouses[AITriggerDebugSelectedHouse];
-			const char* sideName = GetSideName(pHouse->Type->SideIndex + 1);
-			const char* parentName = pHouse->Type->ParentCountry;
+			const char* sideName = pHouse->Type ? GetSideName(pHouse->Type->SideIndex + 1) : "Unknown";
+			const char* parentName = pHouse->Type ? pHouse->Type->ParentCountry : nullptr;
 			// A missing parent name and a parent that is the country itself both
 			// leave the arrow out. SameId answers false for a null name.
 			if (!SameId(parentName, pHouse->get_ID()))
