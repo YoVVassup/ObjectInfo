@@ -267,7 +267,7 @@ static bool IsTriggerRelevantForHouse(AITriggerTypeClass* pTrigger, HouseClass* 
 	auto pHouseType = indexInRange ? HouseTypeClass::Array.GetItem(pTrigger->HouseIndex) : nullptr;
 
 	return AiTriggerMatchesHouse((int)pTrigger->OwnerHouseType,
-		pHouseType && pHouse->Type == pHouseType, pTrigger->SideIndex, pHouse->Type->SideIndex);
+		pHouseType && pHouse->Type == pHouseType, pTrigger->SideIndex, pHouse->Type ? pHouse->Type->SideIndex : -1);
 }
 
 static bool IsHouseAIControlled(HouseClass* pHouse)
