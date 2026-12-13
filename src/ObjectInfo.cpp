@@ -1,5 +1,7 @@
 #include "Common.h"
 #include "DisplayValues.h"
+#include "GameVersion.h"
+#include <windows.h>
 
 bool bObjectInfo = false;
 bool bTriggerDebug = false;
@@ -157,6 +159,11 @@ DEFINE_HOOK(0x5FACDF, _Options_LoadFromINI, 5)
 
 	CloseConfig(pINI);
 	return 0;
+}
+
+extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID)
+{
+	return TRUE;
 }
 
 DEFINE_HOOK(0x52D21F, InitRules_ForceDebugKeysEnabled, 6)
