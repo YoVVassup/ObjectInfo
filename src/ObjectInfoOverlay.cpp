@@ -22,7 +22,7 @@ void FootFields(TechnoClass* pTechno, const std::string& name, bool allDisplay, 
 									auto pTriggerTeam1Type = pAITriggerType->Team1;
 									auto pTriggerTeam2Type = pAITriggerType->Team2;
 
-									if (pTeamType && ((pTriggerTeam1Type && pTriggerTeam1Type == pTeamType) || (pTriggerTeam2Type && pTriggerTeam2Type == pTeamType)))
+									if ((pTriggerTeam1Type && pTriggerTeam1Type == pTeamType) || (pTriggerTeam2Type && pTriggerTeam2Type == pTeamType))
 									{
 										found = true;
 										if (auto pTriggerType = AITriggerTypeClass::Array.GetItem(i))
@@ -238,8 +238,7 @@ template<typename AppendFn, typename DisplayFn>
 void BuildingFields(TechnoClass* pTechno, const std::string& name, bool allDisplay, AppendFn& append, DisplayFn& display)
 {
 						auto pBuilding = abstract_cast<BuildingClass*>(pTechno);
-						if (!pBuilding) return;
-						if (!pBuilding->Type) return;
+						if (!pBuilding || !pBuilding->Type) return;
 						auto pType = pBuilding->GetTechnoType();
 
 						if (ObjectInfoDisplay::CanDisplay("power", name) || allDisplay)
@@ -469,14 +468,11 @@ DEFINE_HOOK(0x4F4583, GScreenClass_DrawOnTop_TheDarkSideOfTheMoon, 6)
 						AppendFormatVW(text, pFormat, args);
 						va_end(args);
 
-						if (pTechno->Owner)
-						{
-																if (!pTechno->Owner)
-										return;
-
-									auto color = pTechno->Owner->Color;
-							DrawToolTipText(text.c_str(), offsetX, offsetY, RGB8882RGB565(color.R, color.G, color.B));
-						}
+											if (pTechno->Owner)
+					{
+						auto color = pTechno->Owner->Color;
+						DrawToolTipText(text.c_str(), offsetX, offsetY, RGB8882RGB565(color.R, color.G, color.B));
+					}
 					};
 
 
