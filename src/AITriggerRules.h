@@ -68,8 +68,8 @@ inline AiConditionInfo AiConditionInfoFor(int condition)
 	switch (static_cast<AiConditionKind>(condition))
 	{
 	case AiConditionKind::Pool:             return { "Pool", AiConditionTarget::None };
-	case AiConditionKind::AIOwns:           return { "Enemy Owns", AiConditionTarget::Enemy };
-	case AiConditionKind::EnemyOwns:        return { "Owner Owns", AiConditionTarget::Self };
+	case AiConditionKind::AIOwns:           return { "AI Owns", AiConditionTarget::Enemy };
+	case AiConditionKind::EnemyOwns:        return { "Enemy Owns", AiConditionTarget::Self };
 	case AiConditionKind::EnemyYellowPower: return { "Enemy Y.Pwr", AiConditionTarget::Enemy };
 	case AiConditionKind::EnemyRedPower:    return { "Enemy R.Pwr", AiConditionTarget::Enemy };
 	case AiConditionKind::EnemyCashExceeds: return { "Enemy Cash>", AiConditionTarget::Enemy };
@@ -174,38 +174,6 @@ inline bool AiTriggerMatchesHouse(int scope, bool singleMatches, int triggerSide
 	case AiHouseScope::Any:    return triggerSideIndex == 0 || triggerSideIndex - 1 == houseSideIndex;
 	default:                   return true;
 	}
-}
-
-/// The filters of an AI trigger that the panel can check without the game.
-/// Weight, skirmish mode, the global ignore flag, and base defense are part of
-/// them; a disabled trigger fails too.
-struct AiTriggerFilterFacts
-{
-	bool isEnabled = true;
-	double weightCurrent = 0.0;
-	bool isGlobal = false;
-	bool ignoreGlobalAITriggers = false;
-	bool nonCampaignMode = false;
-	bool isForSkirmish = false;
-	bool isBaseDefense = false;
-	int baseDefenseTeamCount = 0;
-	int minimumBaseDefenseTeamCount = 0;
-};
-
-/// True when the trigger passes the filters the panel can check on its own.
-inline bool AiTriggerPassesFilters(const AiTriggerFilterFacts& facts)
-{
-	if (!facts.isEnabled)
-		return false;
-	if (facts.weightCurrent <= 0.0)
-		return false;
-	if (facts.isGlobal && facts.ignoreGlobalAITriggers)
-		return false;
-	if (facts.nonCampaignMode && !facts.isForSkirmish)
-		return false;
-	if (facts.isBaseDefense && facts.baseDefenseTeamCount < facts.minimumBaseDefenseTeamCount)
-		return false;
-	return true;
 }
 
 /// New weight after one press of the weight keys, held inside the range of the
