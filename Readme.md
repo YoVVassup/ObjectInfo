@@ -302,6 +302,12 @@ Triggers that pass are selected by weighted random. Weight = 5000 means "fire im
 | `0x7265D1` | Trigger execution recording |
 | `0x726720` | Trigger destruction |
 
+## Known Issues
+
+- The overlay has not been tested in a live game build in this repository; use `docs/manual-check.md` for the in-game checklist.
+- Hook addresses target `gamemd.exe` 1.001 only.
+- Drawing and hook code is not covered by unit tests; only engine-free helpers are tested.
+
 ## Known Conflicts
 
 | Address | Frameworks | Severity |
@@ -311,6 +317,21 @@ Triggers that pass are selected by weighted random. Weight = 5000 means "fire im
 | `0x6851F0` | Kratos | Medium |
 
 > Loading ObjectInfo alongside the listed frameworks may cause hook conflicts at these addresses.
+
+## Debugging
+
+- Use `syringe.log` for loader and hook diagnostics.
+- Common Syringe flags: `--detach`, `--nodetach`, `--nowait`.
+
+## Compatibility
+
+- Target binary: `gamemd.exe` 1.001 (Yuri's Revenge).
+- Loading: the DLL is a Syringe module built with `DEFINE_HOOK`; it does not export a `Name(REGISTERS*)` function.
+- Feature flags (`SyringeFeatures::ESPModification`, `ZFPreservation`, `ReladdrInstructionFixup`) are left to the loader configuration.
+- `declhost(exename, checksum)` is not used; the DLL targets `gamemd.exe` 1.001 by address layout only.
+- Loader: SyringeEx v0.1.0.2 or newer is recommended.
+- Do not load together with Ares, Phobos, Kratos or DynamicPatcher at the same hook addresses; check `registry/conflicts.md` from YR-Hook-Encyclopedia before combining.
+- The debug overlay reads game memory only; it does not write to the save file.
 
 ## Building
 
@@ -377,10 +398,17 @@ ObjectInfo/
 | [Phobos-developers/Phobos](https://github.com/Phobos-developers/Phobos) | Modern engine extension framework for RA2:YR |
 | [Phobos-developers/YRpp](https://github.com/Phobos-developers/YRpp) | C++ headers for the Yuri's Revenge engine |
 | [Ares-Developers/Ares](https://github.com/Ares-Developers/Ares) | Original engine extension DLL (legacy) |
+| [Ritanlisa/RA2YR_ReSource](https://github.com/Ritanlisa/RA2YR_ReSource) | Reverse-engineered C++ source of gamemd.exe |
+| [gibbo101/ra2-decomp](https://github.com/gibbo101/ra2-decomp) | Matching decompilation of gamemd.exe 1.001 |
+| [SethGekco/YR-Hook-Encyclopedia](https://github.com/SethGekco/YR-Hook-Encyclopedia) | Index of hook addresses and conflicts |
 | [Ritanlisa/RA2YR_ReSource](https://github.com/Ritanlisa/RA2YR_ReSource) | Reverse-engineered class layouts and field names |
-| [mirelle7/YRdecomp](https://github.com/mirelle7/YRdecomp) | Matching decompilation of gamemd.exe |
 | [Everything-Compatible/YRDict](https://github.com/Everything-Compatible/YRDict) | Dictionary of YR engine reversing data |
 | [SethGekco/YR-Hook-Encyclopedia](https://github.com/SethGekco/YR-Hook-Encyclopedia) | Framework-neutral hook address registry |
+| [Phobos-developers/SyringeEx](https://github.com/Phobos-developers/SyringeEx) | DLL injector and runtime hooking loader for RA2:YR |
+| [PlumBlossomMaid/ra2-reverse-AI](https://github.com/PlumBlossomMaid/ra2-reverse-AI) | Reverse engineering of RA2:YR with an AI agent |
+| [gibbo101/ra2-decomp](https://github.com/gibbo101/ra2-decomp) | Matching decompilation of RA2:YR (gamemd.exe 1.001) |
+| [r-melvin/gagarin](https://github.com/r-melvin/gagarin) | Decompilation of the RA2:YR engine (archived) |
+| [sp00nznet/redalert2-recomp](https://github.com/sp00nznet/redalert2-recomp) | Static recompilation of RA2 and YR to native code |
 | [ModEnc](https://modenc.renegadeprojects.com) | Wiki encyclopedia of INI tags and flags |
 
 ## Changelog

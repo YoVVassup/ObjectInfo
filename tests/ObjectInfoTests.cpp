@@ -96,10 +96,13 @@ static void TestIsUsableString()
 	CHECK_EQ(IsUsableString("NONE"), false);
 	CHECK_EQ(IsUsableString("<None>"), false);
 
-	// A real key passes, and so does a value of spaces: the old rule counted
-	// it as text, and this header keeps that answer on purpose.
+	// A text of spaces only gives nothing to show, the same as an empty one.
+	CHECK_EQ(IsUsableString(" "), false);
+
+	// A real key passes; spaces around it are trimmed at the point of use.
 	CHECK_EQ(IsUsableString("GDIGEN"), true);
-	CHECK_EQ(IsUsableString(" "), true);
+	CHECK_EQ(IsUsableString(" GDIGEN "), true);
+	CHECK_EQ(TrimSpaces(" GDIGEN "), std::string("GDIGEN"));
 }
 
 static void TestDisplayValues()
@@ -584,6 +587,31 @@ static void TestTriggerTextSort()
 	CHECK_EQ(std::string(sorted[2]), std::string("Charlie"));
 }
 
+// --- Display list index guard ---------------------------------------------
+
+static void TestCanDisplayNullGuard()
+{
+	// A missing field name never matches, even with no presets configured.
+	ObjectInfoDisplay::DisplayLists.clear();
+	CHECK_EQ(ObjectInfoDisplay::CanDisplay(nullptr), false);
+	CHECK_EQ(ObjectInfoDisplay::CanDisplay(nullptr, "id"), false);
+}
+
+static void TestDisplayListIndexGuard()
+{
+	// An out-of-range index does not read past the end of the list.
+	ObjectInfoDisplay::DisplayLists = { { "a" }, { "b" } };
+	ObjectInfoDisplay::DisplayListIndex = 5;
+	CHECK_EQ(ObjectInfoDisplay::GetList(), (std::vector<std::string>{ "a" }));
+
+	ObjectInfoDisplay::DisplayListIndex = -1;
+	CHECK_EQ(ObjectInfoDisplay::GetList(), (std::vector<std::string>{ "a" }));
+
+	// In-range index still selects its preset.
+	ObjectInfoDisplay::DisplayListIndex = 1;
+	CHECK_EQ(ObjectInfoDisplay::GetList(), (std::vector<std::string>{ "b" }));
+}
+
 // --- AI trigger names and owner rule --------------------------------------
 
 static void TestAiTriggerRules()
@@ -818,6 +846,8 @@ int main()
 	TestTransferDestroyedTrigger();
 	TestTriggerTextSort();
 	TestAiTriggerRules();
+	TestCanDisplayNullGuard();
+	TestDisplayListIndexGuard();
 
 	std::printf("%d checks, %d failures\n", gChecks, gFailures);
 	return gFailures == 0 ? 0 : 1;

@@ -74,7 +74,12 @@ public:
 	static const std::vector<std::string>& GetList()
 	{
 		if (!ObjectInfoDisplay::DisplayLists.empty())
-			return DisplayLists[DisplayListIndex];
+		{
+			const std::size_t index = (DisplayListIndex >= 0 && (std::size_t)DisplayListIndex < DisplayLists.size())
+				? (std::size_t)DisplayListIndex
+				: 0;
+			return DisplayLists[index];
+		}
 
 		static const std::vector<std::string> empty = { "NONEALL" };
 		return empty;
@@ -85,6 +90,9 @@ public:
 	/// No configured presets or an empty preset shows every field.
 	static bool CanDisplay(const char* name, const std::string& required = "")
 	{
+		if (!name)
+			return false;
+
 		if (!required.empty() && required != name)
 			return false;
 

@@ -17,10 +17,15 @@
     <ClCompile Include="src\AITriggerDebug.cpp" />
     <ClCompile Include="YRpp\StaticInits.cpp" />
     <ClCompile Include="src\ObjectInfo.cpp" />
+    <ClCompile Include="src\ObjectInfoOverlay.cpp" />
     <ClCompile Include="src\TriggerDebug.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\Common.h" />
+    <ClInclude Include="src\OverlayConstants.h" />
+    <ClInclude Include="src\DrawingUtils.h" />
+    <ClInclude Include="src\CommandClasses.h" />
+    <ClInclude Include="src\DisplayTemplates.h" />
     <ClInclude Include="src\TriggerListSort.h" />
     <ClInclude Include="src\TextFormat.h" />
     <ClInclude Include="src\TriggerRuntimeStore.h" />

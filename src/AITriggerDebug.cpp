@@ -280,6 +280,9 @@ static AITriggerTypeClass* GetHoveredAITrigger()
 
 static int DrawTextInColumn(const wchar_t* text, int x, int y, int maxWidth, int color, bool marquee = false)
 {
+	if (!text || !*text || maxWidth <= 0)
+		return 0;
+
 	auto wanted = GetTextDimensionsCompat(text);
 	int textWidth = wanted.Width;
 

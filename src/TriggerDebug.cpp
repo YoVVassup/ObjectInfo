@@ -73,7 +73,11 @@ void SortTriggerArray(TriggerSort sortType)
 			SortedAllTriggers.push_back(TriggerListEntry{ TriggerClass::Array.GetItem(i) });
 
 		for (const auto& ext : TriggerStore.Destroyed())
+		{
+			if (!ext.Type)
+				continue;
 			SortedAllTriggers.push_back(TriggerListEntry{ nullptr, ext });
+		}
 
 		if (!SearchPattern.empty())
 			SortedAllTriggers = FilterBySearch(SortedAllTriggers, SearchPattern,
@@ -751,10 +755,10 @@ DEFINE_HOOK(0x692F85, ScrollClass_MouseUpdate_SkipMouseLongPress, 7)
 
 	GET(ScrollClass*, pThis, EBX);
 
-	return (pThis->unknown_byte_554A && !bPressedInButtonsLayer) ? CheckMousePress : CheckMouseNoPress;
+	return (pThis->IsMouseDown && !bPressedInButtonsLayer) ? CheckMousePress : CheckMouseNoPress;
 }
 
-DEFINE_HOOK(0x6851F0, Logic_Init, 5)
+DEFINE_HOOK(0x6851F0, Logic_Init, 6)
 {
 	CurrentPage = 0;
 	PageTriggerCount = RECT_COUNT;
@@ -769,6 +773,9 @@ DEFINE_HOOK(0x6851F0, Logic_Init, 5)
 DEFINE_HOOK(0x7265D1, TriggerClass_FireActions, 5)
 {
 	GET(TriggerClass*, pTrigger, EDI);
+	if (!pTrigger)
+		return 0;
+
 	auto& ext = TriggerStore.Get(pTrigger);
 	ext.LastExecutedFrame = Unsorted::CurrentFrame;
 	ext.ExecutedCount++;
