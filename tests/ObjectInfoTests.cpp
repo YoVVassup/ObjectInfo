@@ -8,6 +8,7 @@
 
 #include "DisplayList.h"
 #include "DisplayValues.h"
+#include "StringRules.h"
 #include "TextFormat.h"
 #include "TriggerPaging.h"
 #include "TriggerRowText.h"
@@ -83,6 +84,24 @@ static void CheckEqual(const T& actual, const T& expected, const char* what, int
 
 // --- DisplayValues: SameId and PowerAtHealth -----------------------------
 
+// --- StringRules: IsUsableString -----------------------------------------
+
+static void TestIsUsableString()
+{
+	// A missing key and an empty value both give no text.
+	CHECK_EQ(IsUsableString(nullptr), false);
+	CHECK_EQ(IsUsableString(""), false);
+
+	// The engine writes "none" and "<none>" for no value, in any case.
+	CHECK_EQ(IsUsableString("NONE"), false);
+	CHECK_EQ(IsUsableString("<None>"), false);
+
+	// A real key passes, and so does a value of spaces: the old rule counted
+	// it as text, and this header keeps that answer on purpose.
+	CHECK_EQ(IsUsableString("GDIGEN"), true);
+	CHECK_EQ(IsUsableString(" "), true);
+}
+
 static void TestDisplayValues()
 {
 	// Two separate arrays with the same text are the same type. A plain == on
@@ -93,6 +112,11 @@ static void TestDisplayValues()
 	CHECK_EQ(SameId(left, right), true);
 	CHECK_EQ(SameId(left, other), false);
 	CHECK_EQ(SameId(left, nullptr), false);
+
+	// An engine ID comes as a char array, a parent country name as a plain
+	// pointer. The mix must still compare the text, not the addresses.
+	const char* text = "GDIGEN";
+	CHECK_EQ(SameId(left, text), true);
 
 	// Power follows health and is rounded, not cut: 50 power at a third of the
 	// health is 17, and a plain cast to int would give 16.
@@ -780,6 +804,7 @@ int main()
 		return RunAsanProbe();
 #endif
 
+	TestIsUsableString();
 	TestDisplayValues();
 	TestCanDisplay();
 	TestPresetParsing();

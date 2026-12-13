@@ -7,13 +7,11 @@
 #include <StringTable.h>
 #include <CCINIClass.h>
 
-/// Utility class for string validation and localized string loading.
+/// Utility class for localized string loading. The check of a key lives in
+/// src/StringRules.h as IsUsableString, so the tests can reach it.
 class GeneralUtils
 {
 public:
-	/// Returns true if the string is non-null, non-empty, and not blank.
-	static bool IsValidString(const char* str);
-
 	/// Loads a localized string by key from the game's string table.
 	/// Returns defaultValue if the key is invalid or missing.
 	static const wchar_t* LoadStringOrDefault(const char* key, const wchar_t* defaultValue);

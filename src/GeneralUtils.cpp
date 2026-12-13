@@ -3,20 +3,11 @@
 // ============================================================================
 
 #include "GeneralUtils.h"
-
-bool GeneralUtils::IsValidString(const char* str)
-{
-	return str != nullptr
-		&& strlen(str) != 0
-		&& !INIClass::IsBlank(str);
-}
+#include "StringRules.h"
 
 const wchar_t* GeneralUtils::LoadStringOrDefault(const char* key, const wchar_t* defaultValue)
 {
-	if (GeneralUtils::IsValidString(key))
-		return StringTable::LoadString(key);
-	else
-		return defaultValue;
+	return IsUsableString(key) ? StringTable::LoadString(key) : defaultValue;
 }
 
 const wchar_t* GeneralUtils::LoadStringUnlessMissing(const char* key, const wchar_t* defaultValue)

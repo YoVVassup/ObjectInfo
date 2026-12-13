@@ -24,6 +24,7 @@
     <ClInclude Include="..\src\AITriggerRules.h" />
     <ClInclude Include="..\src\AITriggerListFilter.h" />
     <ClInclude Include="..\src\DisplayValues.h" />
+    <ClInclude Include="..\src\StringRules.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>15.0</VCProjectVersion>
