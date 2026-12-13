@@ -446,7 +446,9 @@ void DrawAITriggerDebug()
 		{
 			auto pHouse = aiHouses[AITriggerDebugSelectedHouse];
 			const char* sideName = pHouse->Type ? GetSideName(pHouse->Type->SideIndex + 1) : "Unknown";
-			const char* parentName = pHouse->Type ? pHouse->Type->ParentCountry : nullptr;
+			const char* parentName = nullptr;
+			if (pHouse->Type)
+				parentName = pHouse->Type->ParentCountry;
 			// A missing parent name and a parent that is the country itself both
 			// leave the arrow out. SameId answers false for a null name.
 			if (!SameId(parentName, pHouse->get_ID()))
