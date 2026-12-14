@@ -141,7 +141,8 @@ void PrintCommonTechnoInfo(TechnoClass* pTechno, const std::string& name, bool a
 	{
 		if (pTechno->AttachedTag)
 		{
-			append("Tag = %s, InstanceCount = %d", pTechno->AttachedTag->Type->get_ID(), pTechno->AttachedTag->InstanceCount);
+			const char* tagId = pTechno->AttachedTag->Type ? pTechno->AttachedTag->Type->get_ID() : "<none>";
+			append("Tag = %s, InstanceCount = %d", tagId, pTechno->AttachedTag->InstanceCount);
 			display();
 		}
 	}

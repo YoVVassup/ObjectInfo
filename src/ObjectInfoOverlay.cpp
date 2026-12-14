@@ -91,11 +91,12 @@ void FootFields(TechnoClass* pTechno, const std::string& name, bool allDisplay, 
 										append("Team Missing: %d", pTeam->CurrentScript->CurrentMission);
 										for (int i = 0; i < TASKFORCE_MAX_ENTRIES; ++i)
 										{
-											if (missingAmounts[i] > 0)
-											{
-												auto pEntry = pTeam->Type->TaskForce->Entries[i];
-												append("(%d, %s) ", missingAmounts[i], pEntry.Type->ID);
-											}
+																							if (missingAmounts[i] > 0)
+												{
+													auto pEntry = pTeam->Type->TaskForce->Entries[i];
+													const char* entryId = (pEntry.Type) ? pEntry.Type->ID : "<none>";
+													append("(%d, %s) ", missingAmounts[i], entryId);
+												}
 										}
 									}
 									display();
@@ -360,6 +361,9 @@ DEFINE_HOOK(0x4F4583, GScreenClass_DrawOnTop_TheDarkSideOfTheMoon, 6)
 {
 	if (bObjectInfo)
 	{
+		if (!DSurface::Composite || !TacticalClass::Instance)
+			return 0;
+
 		const int surfH = DSurface::Composite->GetHeight();
 		const int surfW = DSurface::Composite->GetWidth();
 

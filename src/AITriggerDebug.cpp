@@ -451,7 +451,7 @@ void DrawAITriggerDebug()
 				parentName = pHouse->Type->ParentCountry;
 			// A missing parent name and a parent that is the country itself both
 			// leave the arrow out. SameId answers false for a null name.
-			if (!SameId(parentName, pHouse->get_ID()))
+			if (parentName && !SameId(parentName, pHouse->get_ID()))
 				houseNav = A2W(Format("< %s [%s] (%s) -> %s >", pHouse->get_ID(), sideName, pHouse->PlainName, parentName).c_str());
 			else
 				houseNav = A2W(Format("< %s [%s] (%s) >", pHouse->get_ID(), sideName, pHouse->PlainName).c_str());

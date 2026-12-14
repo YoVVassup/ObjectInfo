@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <map>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -21,21 +22,46 @@ public:
 
 	explicit TriggerRuntimeStore(std::size_t destroyedMax) : destroyedMax(destroyedMax) {}
 
-	/// Data of a live trigger. Creates the entry on first use.
-	Value& Get(Key key) { return entries[key]; }
+	/// True for a null key. Pointer keys are the common case for this store;
+	/// non-pointer keys are never null.
+	static constexpr bool IsNullKey(const Key& key)
+	{
+		if constexpr (std::is_pointer_v<Key>)
+			return key == nullptr;
+		else
+			return false;
+	}
+
+	/// Data of a live trigger. Creates the entry on first use. A null key is
+	/// never stored, so a stale or destroyed trigger cannot leave an entry
+	/// behind through this path.
+	Value& Get(Key key)
+	{
+		if (IsNullKey(key))
+		{
+			static Value nullValue{};
+			return nullValue;
+		}
+		return entries[key];
+	}
 
 	/// Data of a live trigger, or nullptr when the trigger was never tracked.
+	/// A null key is treated as untracked and removes nothing.
 	Value* Find(Key key)
 	{
+		if (IsNullKey(key))
+			return nullptr;
 		auto it = entries.find(key);
 		return it != entries.end() ? &it->second : nullptr;
 	}
 
 	/// Moves the entry into out and drops it. Returns false and leaves out
 	/// untouched when the trigger was never tracked: erasing end() would be
-	/// undefined behaviour.
+	/// undefined behaviour. A null key is treated as untracked.
 	bool Take(Key key, Value& out)
 	{
+		if (IsNullKey(key))
+			return false;
 		auto it = entries.find(key);
 		if (it == entries.end())
 			return false;
@@ -54,6 +80,46 @@ public:
 		if (destroyed.size() > destroyedMax)
 			destroyed.erase(destroyed.begin());
 	}
+
+	/// Removes a single live entry. Returns true when an entry was removed.
+	/// A null key removes nothing. Use this when a trigger is destroyed outside
+	/// the hooks, so its stale key does not linger in the store.
+	bool Erase(Key key)
+	{
+		if (IsNullKey(key))
+			return false;
+		auto it = entries.find(key);
+		if (it == entries.end())
+			return false;
+		entries.erase(it);
+		return true;
+	}
+
+	/// Alias for Erase.
+	bool Remove(Key key) { return Erase(key); }
+
+	/// Removes every live entry for which the predicate returns true. Returns
+	/// the number of removed entries.
+	template<typename Predicate>
+	std::size_t EraseIf(Predicate predicate)
+	{
+		std::size_t removed = 0;
+		for (auto it = entries.begin(); it != entries.end();)
+		{
+			if (predicate(it->first))
+			{
+				it = entries.erase(it);
+				++removed;
+			}
+			else
+				++it;
+		}
+		return removed;
+	}
+
+	/// Alias for EraseIf.
+	template<typename Predicate>
+	std::size_t Prune(Predicate predicate) { return EraseIf(predicate); }
 
 	/// Forgets every trigger, live and destroyed.
 	void Clear()

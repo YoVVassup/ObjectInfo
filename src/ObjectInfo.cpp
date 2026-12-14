@@ -161,8 +161,26 @@ DEFINE_HOOK(0x5FACDF, _Options_LoadFromINI, 5)
 	return 0;
 }
 
-extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID)
+extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 {
+	if (reason == DLL_PROCESS_ATTACH)
+	{
+		const HMODULE hExe = GetModuleHandle(nullptr);
+		if (!hExe)
+			return FALSE;
+
+		const auto* pDos = reinterpret_cast<const IMAGE_DOS_HEADER*>(hExe);
+		if (!pDos || pDos->e_magic != IMAGE_DOS_SIGNATURE)
+			return FALSE;
+
+		const auto* pNt = reinterpret_cast<const IMAGE_NT_HEADERS*>(
+			reinterpret_cast<const unsigned char*>(hExe) + pDos->e_lfanew);
+		if (!pNt || pNt->Signature != IMAGE_NT_SIGNATURE)
+			return FALSE;
+
+		if (!IsSupportedGameTimestamp(pNt->FileHeader.TimeDateStamp))
+			return FALSE;
+	}
 	return TRUE;
 }
 

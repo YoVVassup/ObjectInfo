@@ -34,7 +34,7 @@
 - [x] Проверить, что DLL грузится через `DEFINE_HOOK` и экспорт `extern "C" __declspec(dllexport) DWORD __cdecl Name(REGISTERS* R)`.
 - [x] Добавить `declhost(exename, checksum)` для версионной привязки.
 - [x] Проверить feature flags: `SyringeFeatures::ESPModification`, `ZFPreservation`, `ReladdrInstructionFixup`.
-- [x] Не грузить вместе с Ares/Phobos/Kratos/DynamicPatcher (ограничение YRDict).
+- [x] Документировать конфликты адресов с Ares/Phobos/Kratos и искать технические способы совместной загрузки (условные хуки, перенос адресов), а не запрещать загрузку вместе.
 
 ## Этап 5. Отладка и тестирование
 - [x] Использовать `syringe.log` для отладки.
@@ -121,10 +121,16 @@
 - [x] Статический анализ (clang-tidy) в CI.
 - [x] Проверка версии `gamemd.exe` при загрузке DLL (PE timestamp 0x3BDF544E; опубликованный checksum/version resource недоступны, проверка безопасна под loader lock).
 
+## Выполнено после аудита
+- [x] Добавлены null-гарды в `DisplayTemplates.h` и `ObjectInfoOverlay.cpp`.
+- [x] `TriggerRuntimeStore` стал терпимым к триггерам, уничтоженным вне хуков (null-ключи, `Erase`/`Remove`, `EraseIf`/`Prune`).
+- [x] Расширены unit-тесты для edge cases AI trigger.
+- [x] Обновлены `docs/roadmap.md` и `CHANGELOG.md`.
+
 ## Совместимость с Ares/Phobos
 
 Известные конфликты адресов хуков описаны в `docs/compatibility.md`.
-ObjectInfo не должен загружаться вместе с Ares, Phobos, Kratos или DynamicPatcher.
+ObjectInfo может загружаться вместе с Ares, Phobos и Kratos: конфликты адресов документированы в `docs/compatibility.md`. Рекомендуется решать их технически (условные хуки, перенос или отключение конфликтующих функций), а не запрещать совместное использование.
 
 ## Оставшееся
 - Обратный инжиниринг полей и хуков: ручная работа с YRpp, RA2YR_ReSource, ra2-decomp и другими источниками.

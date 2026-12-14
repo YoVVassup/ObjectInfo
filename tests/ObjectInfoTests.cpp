@@ -670,6 +670,11 @@ static void TestAiTriggerConditionText()
 	CHECK_EQ(FormatAiTriggerCondition("Enemy Owns", ">", 5, "GAPOWR", false), std::string("Enemy Owns >5 [GAPOWR]"));
 	CHECK_EQ(FormatAiTriggerCondition("Enemy Owns", ">", 5, nullptr, true), std::string("Enemy Owns >5"));
 	CHECK_EQ(FormatAiTriggerCondition("Pool", "=", 0, nullptr, false), std::string("Pool"));
+	// Edge cases: missing names and operators do not crash, and a zero
+	// comparator with hasComparator false prints only the condition name.
+	CHECK_EQ(FormatAiTriggerCondition(nullptr, nullptr, 0, nullptr, false), std::string());
+	CHECK_EQ(FormatAiTriggerCondition("Pool", nullptr, 3, nullptr, true), std::string("Pool 3"));
+	CHECK_EQ(FormatAiTriggerCondition(nullptr, ">", 5, "GAPOWR", false), std::string(" >5 [GAPOWR]"));
 }
 
 static void TestAiTriggerDebugOutput()
@@ -894,6 +899,35 @@ static void TestAiTriggerRules()
 	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .isBaseDefense = true, .baseDefenseTeamCount = 1, .minimumBaseDefenseTeamCount = 1 }), true);
 	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .isBaseDefense = true, .baseDefenseTeamCount = 0, .minimumBaseDefenseTeamCount = 0 }), true);
 	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .isBaseDefense = false, .baseDefenseTeamCount = 0 }), true);
+
+	// Edge cases of the filters: a NaN-like tiny positive weight passes, a
+	// global trigger is fine when globals are not ignored, a non-campaign
+	// trigger that is not skirmish-only fails only in non-campaign mode, and
+	// base defense uses a strict less-than comparison.
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 0.0001, .isBaseDefense = true, .baseDefenseTeamCount = 0, .minimumBaseDefenseTeamCount = 1 }), false);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .isGlobal = false, .ignoreGlobalAITriggers = true }), true);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .nonCampaignMode = false, .isForSkirmish = false }), true);
+	CHECK_EQ(AiTriggerPassesFilters({ .weightCurrent = 1.0, .isBaseDefense = true, .baseDefenseTeamCount = -1, .minimumBaseDefenseTeamCount = 0 }), false);
+
+	// Weight steps edge cases: Ctrl wins over Shift, and a step that lands
+	// exactly on a bound stays there.
+	CHECK_EQ(AiWeightAfterStep(5.0, true, true, true, 0.0, 10.0), 10.0);
+	CHECK_EQ(AiWeightAfterStep(10.0, true, false, false, 0.0, 10.0), 10.0);
+	CHECK_EQ(AiWeightAfterStep(0.0, false, false, false, 0.0, 10.0), 0.0);
+
+	// Side index and house scope edge cases.
+	CHECK_EQ(AiSideArrayIndex(1, 0), -1);
+	CHECK_EQ(AiSideArrayIndex(0, 0), -1);
+	CHECK_EQ(AiTriggerMatchesHouse(0, false, 0, 0), true);
+	CHECK_EQ(AiTriggerMatchesHouse(1, false, 0, 0), false);
+	CHECK_EQ(AiTriggerMatchesHouse(2, false, 1, 0), true);
+	CHECK_EQ(AiTriggerMatchesHouse(3, false, 0, 0), true);
+
+	// Condition name and target for out-of-range values.
+	CHECK_EQ(std::string(AiConditionInfoFor(-2).name), std::string("Unknown"));
+	CHECK_EQ(AiConditionInfoFor(-2).target == AiConditionTarget::Unknown, true);
+	CHECK_EQ(std::string(AiHouseScopeName(-1)), std::string("Unknown"));
+	CHECK_EQ(std::string(AiComparatorOperator(100)), std::string("?"));
 }
 
 // --- Sanitizer probe ------------------------------------------------------

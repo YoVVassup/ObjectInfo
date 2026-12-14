@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.0.4.1-green" alt="Version"/>
+  <img src="https://img.shields.io/badge/Version-0.1.0.0-green" alt="Version"/>
   <img src="https://img.shields.io/badge/C%2B%2B-20-blue?logo=cplusplus" alt="C++20"/>
   <img src="https://img.shields.io/badge/Platform-Win32-blue?logo=windows" alt="Win32"/>
   <img src="https://img.shields.io/badge/YRpp-Phobos-green" alt="YRpp"/>
@@ -330,7 +330,7 @@ Triggers that pass are selected by weighted random. Weight = 5000 means "fire im
 - Feature flags (`SyringeFeatures::ESPModification`, `ZFPreservation`, `ReladdrInstructionFixup`) are left to the loader configuration.
 - `declhost(exename, checksum)` is not used; the DLL targets `gamemd.exe` 1.001 by address layout only.
 - Loader: SyringeEx v0.1.0.2 or newer is recommended.
-- Do not load together with Ares, Phobos, Kratos or DynamicPatcher at the same hook addresses; check `registry/conflicts.md` from YR-Hook-Encyclopedia before combining.
+- ObjectInfo may load together with Ares, Phobos, Kratos and DynamicPatcher. Hook address conflicts are documented in `docs/compatibility.md` and `registry/conflicts.md` from YR-Hook-Encyclopedia; resolve them technically instead of forbidding joint use.
 - The debug overlay reads game memory only; it does not write to the save file.
 
 ## Building

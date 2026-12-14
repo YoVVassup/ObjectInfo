@@ -6,16 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
-### Changed
-- **AI trigger filters follow the game modes** — a trigger with `IsForSkirmish = 0` now fails in every non-campaign mode (skirmish, LAN and Internet), not only in skirmish. The filter fact was renamed from `skirmishMode` to `nonCampaignMode` to match that rule.
-- **Base defense filter uses the rules minimum** — instead of asking whether the house has any base defense team, the panel reads `MinimumAIDefensiveTeams` for the house's AI difficulty (`HouseClass::AIDifficulty`, whose order is hard -> easy like the rules list) and compares the house's `BaseDefenseTeamCount` to it. The detailed view now prints the team count and that minimum.
-- **Detailed view names the filter result** — clicking a trigger prints whether its engine-free filters pass or fail, with the weight, global, skirmish and base-defense reasons.
-
-### Tests
-- Engine-free AI trigger filter tests now cover the non-campaign rule and a minimum base defense count of zero. Test count: 822 checks, 0 failures.
-Added clang-tidy static analysis step and fixed its warning.
-
-## [0.0.4.1] - 2026-12-12
+## [0.1.0.0] - 2026-12-14
 
 ### Added
 - **Unit test project** — `tests/ObjectInfoTests.vcxproj` checks `CanDisplay`, the INI preset parser, the trigger search filter and `RGB8882RGB565`. The engine-free helpers moved to `src/DisplayList.h` and `src/TriggerSearch.h`. Built with the solution and run in CI.
@@ -71,6 +62,38 @@ Added clang-tidy static analysis step and fixed its warning.
 - **AddressSanitizer job** — a third CI job builds Debug with `/fsanitize=address` and runs the tests under it, so memory errors fail the build instead of waiting for a crash in the game. The step takes the runtime DLL from the toolset MSBuild reports, so the runtime always matches the compiler that built the exe.
 - **Sanitizer job proves it stops a real error** — a green test run alone did not show that AddressSanitizer works. `ObjectInfoTests.exe --asan-probe` now writes one element past a four element heap buffer on purpose, as the only error in that run. The code exists only when `__SANITIZE_ADDRESS__` is set, so every other build skips it. A new CI step runs the probe and expects two things: a non-zero exit code and an `AddressSanitizer` report in the log. The job fails if the probe passes or prints no report.
 - **Engine-free tests for the newer helpers** — the test project now covers `AppendFormat` (`src/TextFormat.h`), the paging rules (`src/TriggerPaging.h`), the trigger runtime store (`src/TriggerRuntimeStore.h`) and the AI trigger filters (`src/AITriggerRules.h`): 285 checks. Each helper sits in a header without the engine so the tests can include it.
+
+### Changed
+- **AI trigger filters follow the game modes** — a trigger with `IsForSkirmish = 0` now fails in every non-campaign mode (skirmish, LAN and Internet), not only in skirmish. The filter fact was renamed from `skirmishMode` to `nonCampaignMode` to match that rule.
+- **Base defense filter uses the rules minimum** — instead of asking whether the house has any base defense team, the panel reads `MinimumAIDefensiveTeams` for the house's AI difficulty (`HouseClass::AIDifficulty`, whose order is hard -> easy like the rules list) and compares the house's `BaseDefenseTeamCount` to it. The detailed view now prints the team count and that minimum.
+- **Detailed view names the filter result** — clicking a trigger prints whether its engine-free filters pass or fail, with the weight, global, skirmish and base-defense reasons.
+
+### Tests
+- Engine-free AI trigger filter tests now cover the non-campaign rule and a minimum base defense count of zero. Test count: 842 checks, 0 failures.
+- Expanded AI trigger edge-case tests (filters, weight steps, side index, house scope, condition text).
+Added clang-tidy static analysis step and fixed its warning.
+
+### Added
+- **TriggerRuntimeStore tolerance** — null keys are never stored, and `Erase`/`Remove`, `EraseIf`/`Prune` let stale entries be removed when a trigger is destroyed outside the hooks.
+- **Null-safety guards** — `DisplayTemplates.h` and `ObjectInfoOverlay.cpp` now guard nullable pointers.
+
+### Fixed
+- **Audit fixes** — restored game version check in `DllMain` and guarded null `ParentCountry` in `AITriggerDebug.cpp`.
+
+### Changed
+- **Compatibility stance** — ObjectInfo may load together with Ares/Phobos/Kratos; hook address conflicts are documented and should be resolved technically, not by forbidding joint use.
+
+## [0.0.4.1] - 2026-12-12
+
+### Added
+- **Parent house display** — AI Trigger Debug house navigation shows `ParentCountry` when it differs from the house ID (`< HouseID [Side] (PlainName) -> ParentCountry >`).
+
+### Changed
+- **Code audit fixes** — replaced a double call in `LoadStringUnlessMissing` with a local variable; replaced `static_cast` with `abstract_cast` plus a null-check in `footFields`/`buildingFields`; cached `DSurface` dimensions outside the per-techno loop in the DrawOnTop hook; increased the append format buffer from `0x100` to `0x400` via `APPEND_BUFFER_SIZE`; added `#include <cstring>` for `strcmp`.
+- **Documentation** — fixed `AITriggerDebugPosition` X value (`-420` → `-780`); updated the house name button description to mention the parent country.
+
+### Version
+- Bumped to 0.0.4.1 (`version.h`, `ObjectInfo.rc`, Readme badge).
 
 ## [0.0.4.0] - 2026-09-02
 

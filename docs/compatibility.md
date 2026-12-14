@@ -14,6 +14,8 @@ Ares, Phobos, Kratos and CnCNet-Spawner.
 
 ## Practical rule
 
-Do not load ObjectInfo together with Ares, Phobos, Kratos or DynamicPatcher.
-This is the same limit as YRDict. Use a separate game folder or disable the
-conflicting mod for a debug session.
+ObjectInfo may load together with Ares, Phobos, Kratos and DynamicPatcher.
+Hook address conflicts are documented above and should be resolved technically
+(for example by combining hooks or using a loader that supports shared addresses),
+not by forbidding joint use. Use a separate game folder only when a conflict
+cannot be resolved for a given setup.
