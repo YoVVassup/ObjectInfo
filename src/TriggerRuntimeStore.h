@@ -39,8 +39,7 @@ public:
 	{
 		if (IsNullKey(key))
 		{
-			static Value nullValue{};
-			return nullValue;
+			static Value nullValue{}; return nullValue;
 		}
 		return entries[key];
 	}

@@ -582,6 +582,15 @@ static void TestTransferDestroyedTrigger()
 	CHECK_EQ(store.Count(), (size_t)0);
 	CHECK_EQ(store.Destroyed().size(), (size_t)0);
 
+	// Null keys never reach the map: Get hands out a harmless default,
+	// Find reports untracked and Take refuses without changing its output.
+	CHECK_EQ(store.Get(nullptr).ExecutedCount, 0);
+	CHECK_EQ(store.Find(nullptr) == nullptr, true);
+	FakeData untouched{};
+	untouched.ExecutedCount = 7;
+	CHECK_EQ(store.Take(nullptr, untouched), false);
+	CHECK_EQ(untouched.ExecutedCount, 7);
+
 	// A tracked trigger moves its data, gets the frame and its type, and leaves
 	// no live entry behind.
 	store.Get(&trigger).ExecutedCount = 3;
